@@ -131,24 +131,6 @@ function timeAgo(iso: unknown): string {
   return `${Math.floor(hr / 24)}d ago`
 }
 
-function formatCreatedLine(meta: Record<string, unknown>): string {
-  const created = meta.created_at
-  const updated = meta.updated_at
-  if (typeof created === 'string' && created.trim()) {
-    const d = new Date(created)
-    if (!Number.isNaN(d.getTime())) {
-      return `Created ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}`
-    }
-  }
-  if (typeof updated === 'string' && updated.trim()) {
-    const d = new Date(updated)
-    if (!Number.isNaN(d.getTime())) {
-      return `Updated ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
-    }
-  }
-  return ''
-}
-
 /**
  * Produces a short, human-readable ticket label from the raw task_id.
  *
