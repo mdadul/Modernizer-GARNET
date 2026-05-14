@@ -10,3 +10,4 @@ tests/_preflight_git/
 
 
 .env
+.DS_Store
