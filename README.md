@@ -2,6 +2,9 @@
 
 Profile-driven modernization for **many repositories**: each repo has its own YAML profile, optional pattern docs, backlog paths, and automation (cron / registry). **Slack is optional and off by default** (integration exists but is not the focus).
 
+<img width="1666" height="1001" alt="image" src="https://github.com/user-attachments/assets/883c1e33-8e24-4c03-a6b0-ca9672b193a1" />
+
+
 Read **[docs/platform-overview.md](docs/platform-overview.md)** for multi-repo flow, monthly discovery, governance checklist, queue/cron, and the planned PR-comment loop. Server setup: [docs/deployment-server.md](docs/deployment-server.md).
 
 ## Install (development)
