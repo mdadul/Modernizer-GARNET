@@ -34,6 +34,7 @@ Build an **AI modernization agent** (Python, LangGraph, AWS Bedrock) that **tran
 
 - **Discover** legacy findings from configurable patterns and maintain a **prioritized backlog**.
 - **Worker** processes **one task per run** (default): plan → analyze → impact → failure modes → code plan → gate → refactor → PR → post-validation hooks.
+- **Web dashboard** (`modernize-web` + SPA): repo catalog, live analysis SSE, backlog board, **Agent** jobs (discover/worker/run_cycle) and optional **autonomous** scheduler—primary operator path for single-repo flows.
 - **Integrations:** GitHub (branch + PR); Linear optional; Bedrock for LLM-assisted steps.
 - **Profile-driven** behavior per target repo (`data/profiles/*.yaml`).
 

@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AnalysisTab } from '@/features/analysis/AnalysisTab'
 import { useAnalysisStream } from '@/features/analysis/useAnalysisStream'
+import { AgentTab } from '@/features/agent/AgentTab'
 import { BoardTab } from '@/features/board/BoardTab'
 import { OverviewTab } from '@/features/overview/OverviewTab'
 import { PatternEditor } from '@/features/patterns/PatternEditor'
@@ -330,6 +331,12 @@ export function AppShell() {
                     {'Patterns & targets'}
                   </TabsTrigger>
                   <TabsTrigger
+                    value="agent"
+                    className="data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
+                  >
+                    Agent
+                  </TabsTrigger>
+                  <TabsTrigger
                     value="analysis"
                     className="data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
                   >
@@ -360,6 +367,14 @@ export function AppShell() {
                         body: { analysis_guidance: guidance, pattern_intents: [] },
                       })
                     }
+                  />
+                </TabsContent>
+
+                <TabsContent value="agent">
+                  <AgentTab
+                    key={`${selected.id}-${selected.updated_at}`}
+                    repoId={selected.id}
+                    selected={selected}
                   />
                 </TabsContent>
 

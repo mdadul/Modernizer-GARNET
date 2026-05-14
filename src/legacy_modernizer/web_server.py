@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from legacy_modernizer.dashboard.routes import dashboard_router
+from legacy_modernizer.dashboard.services.autonomous_scheduler import start_autonomous_scheduler
 from legacy_modernizer.dashboard.store import web_repos_catalog_path
 from legacy_modernizer.graphs.discovery import run_discover
 from legacy_modernizer.graphs.worker import run_worker
@@ -270,6 +271,8 @@ def create_app() -> FastAPI:
 
     api.include_router(dashboard_router)
     app.include_router(api)
+
+    start_autonomous_scheduler()
 
     dist = (os.environ.get("MODERNIZER_WEB_DIST") or "").strip()
     if dist:

@@ -17,6 +17,15 @@ export const StoredRepoSchema = z.object({
   github_repository: z.string().nullable().optional(),
   analysis_guidance: z.string().nullable().optional(),
   pattern_intents: z.array(PatternIntentSchema).default([]),
+  pattern_doc_paths: z.array(z.string()).optional().default([]),
+  governance_output_path: z.string().nullable().optional(),
+  agent_collection_month: z.string().nullable().optional(),
+  agent_collection_week: z.string().nullable().optional(),
+  agent_worker_target_week: z.string().nullable().optional(),
+  agent_max_new_tasks: z.number().nullable().optional(),
+  agent_autonomous_enabled: z.boolean().optional().default(false),
+  agent_interval_seconds: z.number().optional().default(3600),
+  agent_last_cycle_at: z.string().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 })
@@ -102,6 +111,32 @@ export const AnalyzeJobStartResponseSchema = z
     stream_url: z.string(),
   })
   .passthrough()
+
+export const AgentPreflightResponseSchema = z.object({
+  ok: z.boolean(),
+  errors: z.array(z.string()),
+  warnings: z.array(z.string()),
+  bedrock_configured: z.boolean(),
+  profile_name: z.string().optional(),
+  tasks_per_invocation: z.number().optional(),
+})
+
+export const AgentJobStartResponseSchema = z.object({
+  job_id: z.string(),
+  poll_url: z.string(),
+  stream_url: z.string(),
+})
+
+export const AgentJobStatusSchema = z.object({
+  id: z.string(),
+  repo_id: z.string(),
+  kind: z.string(),
+  dry_run: z.boolean(),
+  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  error: z.string().nullable(),
+  summary: z.record(z.string(), z.unknown()).nullable().optional(),
+  event_count: z.number(),
+})
 
 export const FromGitHubSetupSchema = z.object({
   github_repository: z.string(),

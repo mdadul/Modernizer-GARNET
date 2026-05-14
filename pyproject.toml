@@ -36,6 +36,8 @@ agents = [
 [project.scripts]
 modernize = "legacy_modernizer.cli:main"
 modernize-web = "legacy_modernizer.web_server:main"
+# HTTP agent runner (CI); primary control plane is the web dashboard + /api/dashboard/...
+modernizer-run-web-job = "legacy_modernizer.run_web_job:main"
 
 [tool.hatch.build.targets.wheel]
 sources = ["src"]

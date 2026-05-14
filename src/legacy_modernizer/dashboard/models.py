@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -36,6 +37,46 @@ class StoredRepo(BaseModel):
     """Free-form operator notes: legacy smells, targets, constraints (shown in analysis stream)."""
     pattern_intents: list[PatternIntent] = Field(default_factory=list)
     """Deprecated in UI; kept for backward compatibility with stored JSON."""
+    pattern_doc_paths: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Optional Markdown paths (repo-relative or absolute under workspace) for governance."
+        ),
+    )
+    governance_output_path: str | None = Field(
+        default=None,
+        description="If set, first-start / governance jobs write the checklist Markdown here.",
+    )
+    agent_collection_month: str | None = Field(
+        default=None,
+        description="YYYY-MM passed to discover/worker when started from the dashboard.",
+    )
+    agent_collection_week: str | None = Field(
+        default=None,
+        description="ISO week label for discover stamping (e.g. 2026-W20).",
+    )
+    agent_worker_target_week: str | None = Field(
+        default=None,
+        description="ISO week filter for worker-only picks.",
+    )
+    agent_max_new_tasks: int | None = Field(
+        default=None,
+        description="Cap for discover when invoked from the dashboard (None = no cap).",
+    )
+    agent_autonomous_enabled: bool = Field(
+        default=False,
+        description="When true, the background scheduler runs discover+worker on an interval.",
+    )
+    agent_interval_seconds: int = Field(
+        default=3600,
+        ge=60,
+        le=86400 * 7,
+        description="Minimum seconds between autonomous scheduler cycles for this repo.",
+    )
+    agent_last_cycle_at: str | None = Field(
+        default=None,
+        description="ISO timestamp of the last autonomous or dashboard agent cycle completion.",
+    )
     created_at: str = Field(default_factory=_iso_now)
     updated_at: str = Field(default_factory=_iso_now)
 
@@ -57,6 +98,32 @@ class StoredRepoPatch(BaseModel):
     github_repository: str | None = None
     analysis_guidance: str | None = None
     pattern_intents: list[PatternIntent] | None = None
+    pattern_doc_paths: list[str] | None = None
+    governance_output_path: str | None = None
+    agent_collection_month: str | None = None
+    agent_collection_week: str | None = None
+    agent_worker_target_week: str | None = None
+    agent_max_new_tasks: int | None = None
+    agent_autonomous_enabled: bool | None = None
+    agent_interval_seconds: int | None = None
+    agent_last_cycle_at: str | None = None
+
+
+class AgentJobStartBody(BaseModel):
+    """POST /api/dashboard/repos/{id}/agent-jobs"""
+
+    kind: Literal["first_start", "run_cycle", "discover", "worker", "governance"] = "first_start"
+    dry_run: bool = False
+    skip_governance: bool = Field(
+        default=False,
+        description=(
+            "If false and governance_output_path is set, write governance before discover."
+        ),
+    )
+    skip_discover: bool = Field(
+        default=False,
+        description="If true with run_cycle, only run worker.",
+    )
 
 
 class StoredRepoFromGitHub(BaseModel):

@@ -14,11 +14,29 @@ This document describes the **intended product shape**: many repositories, each 
 | Steady intake, not “everything at once” | **Discovery** stamps `meta.collection_month` (`YYYY-MM`) and/or `meta.target_week` (ISO week, e.g. `2026-W20`); cap new tasks with `--max-new-tasks`. |
 | One change at a time | **`policies.tasks_per_invocation`** (default 1) drives worker batch size when CLI/API omit `--max-tasks`; cron can still run weekly with `max_tasks: 1`. |
 | Safe automation | **Preflight** (clean tree, fetch), **validation** steps in profile, **draft PRs** / human-loop defaults. |
-| Review feedback | **PR comment loop** (design + stub): triage → verify → implement or reply — **never blind application**. |
+| Review feedback | **PR comment loop** (design + stub): triage → verify → implement or reply — **never blind application**. A future webhook-driven loop may resume LangGraph work from PR comments; not required for the web-first autonomous MVP. |
 
 ---
 
-## 2. User-facing flow (today: files; later: UI)
+## 2. User-facing flow (web dashboard + files)
+
+### 2.0 Web dashboard (primary control plane)
+
+Operators add repositories through **`modernize-web`** and the Vite SPA; paths are stored under **`MODERNIZER_WEB_DATA`** (`web_repos.json`). The **Agent** tab (or `POST /api/dashboard/repos/{repo_id}/agent-jobs`) runs **governance** (optional), **discover**, **worker**, or a full **run_cycle** / **first_start** without manually assembling legacy `/api/worker` JSON. Enable **autonomous** on a repo to let the server scheduler repeat discover+worker on a configurable interval.
+
+**HTTP example (run cycle)**
+
+```bash
+export RID=<repo-uuid-from-catalog>
+curl -sS -X POST "http://127.0.0.1:8765/api/dashboard/repos/$RID/agent-jobs" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"run_cycle","dry_run":false,"skip_governance":true,"skip_discover":false}'
+# Poll: GET http://127.0.0.1:8765/api/dashboard/repos/$RID/agent-jobs/{job_id}
+```
+
+Packaged helper (same API): `modernizer-run-web-job --base-url http://127.0.0.1:8765 --repo-id $RID --kind run_cycle`.
+
+The **`modernize`** CLI below remains supported for registry-scale automation and docs compatibility; treat it as **secondary** to the dashboard for single-repo workflows.
 
 ### 2.1 Add a repository
 

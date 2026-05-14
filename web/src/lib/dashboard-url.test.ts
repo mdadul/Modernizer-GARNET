@@ -12,6 +12,7 @@ describe('normalizeDashboardTab', () => {
   it('preserves allowlisted tabs', () => {
     expect(normalizeDashboardTab('overview')).toBe('overview')
     expect(normalizeDashboardTab('patterns')).toBe('patterns')
+    expect(normalizeDashboardTab('agent')).toBe('agent')
     expect(normalizeDashboardTab('analysis')).toBe('analysis')
     expect(normalizeDashboardTab('board')).toBe('board')
   })

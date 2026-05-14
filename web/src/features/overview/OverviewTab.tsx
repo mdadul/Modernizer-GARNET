@@ -78,8 +78,9 @@ export function OverviewTab({ selected }: { selected: StoredRepo }) {
             Journey
           </CardTitle>
           <CardDescription className="text-[#6B7490]">
-            1) Register repo → 2) Describe patterns and targets in one note → 3) Run live
-            analysis to stream agent reasoning while discovery executes.
+            1) Register repo → 2) Describe patterns and targets → 3) Run live analysis to stream discovery → 4) Open{' '}
+            <strong className="text-[#454E6E]">Agent</strong> to save filters, start the first discover+worker cycle, and optionally
+            enable autonomous scheduling.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -87,7 +88,12 @@ export function OverviewTab({ selected }: { selected: StoredRepo }) {
             {[
               { num: '1', label: 'Register', desc: 'Add your repo via GitHub URL or manual paths.' },
               { num: '2', label: 'Configure', desc: 'Write modernization guidance — one free-form note describing legacy patterns and targets.' },
-              { num: '3', label: 'Analyze', desc: 'Run live analysis to stream agent reasoning. Agents discover findings and populate the task board.' },
+              { num: '3', label: 'Analyze', desc: 'Run live analysis to stream agent reasoning while discovery executes.' },
+              {
+                num: '4',
+                label: 'Agent',
+                desc: 'Preflight paths, set discover/worker filters, run the first cycle, then turn on background scheduling if you want hands-off runs.',
+              },
             ].map((step) => (
               <div key={step.num} className="flex gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EEF0FB] text-xs font-semibold text-[#4051BF]">
