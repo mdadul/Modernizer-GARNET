@@ -165,11 +165,18 @@ export const FromGitHubSetupSchema = z.object({
   clone_hint: z.string().optional(),
 })
 
+export const CloneJobStartResponseSchema = z.object({
+  job_id: z.string(),
+  status: z.string(),
+  stream_url: z.string(),
+})
+
 export const FromGitHubResponseSchema = z.object({
   repo: StoredRepoSchema,
   setup: FromGitHubSetupSchema,
 })
 
+export type CloneJobStartResponse = z.infer<typeof CloneJobStartResponseSchema>
 export type StoredRepo = z.infer<typeof StoredRepoSchema>
 export type PatternIntent = z.infer<typeof PatternIntentSchema>
 export type BacklogBoardResponse = z.infer<typeof BacklogBoardResponseSchema>

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from legacy_modernizer.schemas.repo import (
     StoredRepoCreate,
@@ -12,9 +13,17 @@ from legacy_modernizer.schemas.repo import (
     StoredRepoPatch,
 )
 from legacy_modernizer.services import backlog_board, repo_service
+from legacy_modernizer.services.clone_jobs import get_clone_job, start_clone_job
+from legacy_modernizer.services.clone_streaming import stream_clone_job
 from legacy_modernizer.services.store import web_repos_catalog_path
 
 router = APIRouter()
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
 
 
 @router.get("/repos")
@@ -27,6 +36,45 @@ def create_repo(body: StoredRepoCreate) -> dict[str, Any]:
     return repo_service.create_manual_repo(body)
 
 
+@router.post("/clone-jobs")
+def start_clone_job_endpoint(body: StoredRepoFromGitHub) -> dict[str, Any]:
+    """Start a background clone job; follow progress via the SSE stream endpoint."""
+    job = start_clone_job(
+        github_url=body.github_url.strip(),
+        display_name=body.display_name,
+        git_ref=body.git_ref,
+    )
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "stream_url": f"/api/dashboard/clone-jobs/{job.id}/stream",
+    }
+
+
+@router.get("/clone-jobs/{job_id}")
+def get_clone_job_status(job_id: str) -> dict[str, Any]:
+    job = get_clone_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Clone job not found")
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "error": job.error,
+        "repo": job.repo,
+        "setup": job.setup,
+    }
+
+
+@router.get("/clone-jobs/{job_id}/stream")
+async def clone_job_stream(job_id: str) -> StreamingResponse:
+    return StreamingResponse(
+        stream_clone_job(job_id),
+        media_type="text/event-stream",
+        headers=_SSE_HEADERS,
+    )
+
+
+# Keep the old synchronous endpoint so existing clients (manual curl, CI) still work
 @router.post("/repos/from-github")
 def create_from_github(body: StoredRepoFromGitHub) -> dict[str, Any]:
     return repo_service.create_from_github_repo(body)
