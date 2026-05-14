@@ -21,16 +21,9 @@ class AgentJobStartBody(BaseModel):
         "run_cycle",
         "discover",
         "worker",
-        "governance",
         "pr_review",
     ] = "first_start"
     dry_run: bool = False
-    skip_governance: bool = Field(
-        default=False,
-        description=(
-            "If false and governance_output_path is set, write governance before discover."
-        ),
-    )
     skip_discover: bool = Field(
         default=False,
         description="If true with run_cycle, only run worker.",

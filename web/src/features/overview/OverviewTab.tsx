@@ -5,7 +5,6 @@ import {
   ExternalLink,
   GitBranch,
   RefreshCw,
-  Settings,
   Zap,
 } from 'lucide-react'
 
@@ -173,12 +172,6 @@ export function OverviewTab({
                   month: 'short',
                   day: 'numeric',
                 })}
-              </span>
-            )}
-            {selected.governance_output_path && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#F8F9FC] px-2.5 py-1 text-[11px] text-[#6B7490]">
-                <Settings className="h-3 w-3" />
-                Governance configured
               </span>
             )}
           </div>

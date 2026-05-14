@@ -4,7 +4,7 @@ This module is intentionally minimal today. The product direction is:
 
 1. **Fetcher** — list review comments / issue comments on a PR (REST or `gh api`).
 2. **Triage agent** — classifies each comment as valid engineering feedback vs noise/out-of-scope.
-3. **Verifier agent** — checks proposed fixes against tests and governance checklist.
+3. **Verifier agent** — checks proposed fixes against tests and validation profile steps.
 4. **Implementer** — applies valid fixes; for invalid comments, posts a polite reply with rationale.
 
 Do not apply review suggestions blindly; always run tests / validation profile steps after edits.

@@ -1,4 +1,4 @@
-"""/discover, /worker, /run-cycle, /governance, /registry routes."""
+"""/discover, /worker, /run-cycle, /registry routes."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from legacy_modernizer.graphs.discovery import run_discover
 from legacy_modernizer.graphs.worker import run_worker
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.registry import RegistryFile
-from legacy_modernizer.services.governance_checklist import write_governance_checklist
 
 router = APIRouter(tags=["worker"])
 
@@ -71,18 +70,6 @@ class RunCycleBody(RunPaths):
     )
     max_new_tasks: int | None = None
     worker_target_week: str | None = None
-
-
-class GovernanceBody(BaseModel):
-    profile: str
-    output: str
-    pattern_docs: list[str] = Field(default_factory=list)
-    dry_run: bool = False
-    no_llm: bool = False
-    repo_root: str | None = Field(
-        default=None,
-        description="Optional repo checkout; operator markdown is included when set.",
-    )
 
 
 def _optional_path(raw: str | None) -> Path | None:
@@ -202,24 +189,6 @@ def api_run_cycle(body: RunCycleBody) -> dict[str, Any]:
     )
     summary["worker_results"] = _json_safe(w_out)
     return summary
-
-
-@router.post("/governance")
-def api_governance(body: GovernanceBody) -> dict[str, Any]:
-    prof_path = resolve_allowed_path(body.profile, must_exist=True, is_dir=False)
-    out_path = resolve_allowed_path(body.output, must_exist=False)
-    prof = RepoProfile.load(prof_path)
-    docs = [resolve_allowed_path(p, must_exist=True, is_dir=False) for p in body.pattern_docs]
-    rr = _optional_path(body.repo_root) if body.repo_root else None
-    path = write_governance_checklist(
-        prof,
-        docs,
-        out_path,
-        dry_run=body.dry_run,
-        force_template=body.no_llm,
-        repo_root=rr,
-    )
-    return {"governance": str(path)}
 
 
 @router.get("/registry")

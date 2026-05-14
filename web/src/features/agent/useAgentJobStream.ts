@@ -6,7 +6,7 @@ import { fetchJsonParsed } from '@/api/client'
 import { AgentJobStartResponseSchema, AgentJobStatusSchema } from '@/api/schemas'
 import type { PipelineStep, StepStatus } from '@/components/ui/pipeline-stepper'
 
-export type AgentKind = 'first_start' | 'run_cycle' | 'discover' | 'worker' | 'governance' | 'pr_review'
+export type AgentKind = 'first_start' | 'run_cycle' | 'discover' | 'worker' | 'pr_review'
 
 export type AgentJobState = {
   jobId: string | null
@@ -109,7 +109,6 @@ export function useAgentJobStream(repoId: string, qc: QueryClient) {
         kind: opts.kind,
         dry_run: opts.dryRun,
         skip_discover: opts.skipDiscover ?? false,
-        skip_governance: false,
       }
       if (opts.prNumber != null && opts.prNumber > 0) {
         body.pr_number = opts.prNumber

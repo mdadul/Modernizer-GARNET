@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 class RegistryRepoEntry(BaseModel):
     """One repo the platform may modernize — independent paths and profile per repo."""
 
-    id: str = Field(..., description="Stable id for logs, governance file names, and UI keys.")
+    id: str = Field(..., description="Stable id for logs and UI keys.")
     enabled: bool = True
     repo_root: str = Field(..., description="Absolute or workspace-relative git checkout root.")
     profile: str = Field(..., description="Path to RepoProfile YAML for this repo.")
@@ -20,21 +20,12 @@ class RegistryRepoEntry(BaseModel):
         default_factory=list,
         description="Markdown paths: per-repo pattern notes (dos/don'ts context for agents).",
     )
-    governance_output: str = Field(
-        default="",
-        description="Governance checklist path (default under data/governance/{id}.md).",
-    )
     notes: str = ""
 
 
 class RegistryFile(BaseModel):
     version: Literal[1] = 1
     repos: list[RegistryRepoEntry] = Field(default_factory=list)
-
-    def resolved_governance_path(self, entry: RegistryRepoEntry) -> Path:
-        if entry.governance_output.strip():
-            return Path(entry.governance_output)
-        return Path("data") / "governance" / f"{entry.id}.md"
 
     @classmethod
     def load(cls, path: str | Path) -> RegistryFile:

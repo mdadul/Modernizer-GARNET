@@ -15,13 +15,3 @@ def resolve_repo_entry(registry_path: Path, entry: RegistryRepoEntry) -> tuple[P
     root_path = Path(entry.repo_root)
     repo_root = root_path if root_path.is_absolute() else (base / root_path).resolve()
     return repo_root, RepoProfile.load(profile_path)
-
-
-def governance_output_path(registry_path: Path, entry: RegistryRepoEntry) -> Path:
-    if entry.governance_output.strip():
-        out = Path(entry.governance_output)
-    else:
-        out = Path("data") / "governance" / f"{entry.id}.md"
-    if out.is_absolute():
-        return out
-    return (registry_path.parent / out).resolve()

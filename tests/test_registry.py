@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from legacy_modernizer.registry import RegistryFile, governance_output_path, resolve_repo_entry
+from legacy_modernizer.registry import RegistryFile, resolve_repo_entry
 
 
 def test_resolve_repo_entry_relative_paths(tmp_path: Path) -> None:
@@ -49,11 +49,3 @@ def test_resolve_repo_entry_relative_paths(tmp_path: Path) -> None:
     assert p.name == "t"
 
 
-def test_governance_output_default_relative(tmp_path: Path) -> None:
-    reg = tmp_path / "registry.yaml"
-    reg.write_text(yaml.dump({"version": 1, "repos": []}), encoding="utf-8")
-    from legacy_modernizer.registry.models import RegistryRepoEntry
-
-    entry = RegistryRepoEntry(id="svc", repo_root="x", profile="p.yaml", governance_output="")
-    out = governance_output_path(reg, entry)
-    assert out == (tmp_path / "data" / "governance" / "svc.md").resolve()

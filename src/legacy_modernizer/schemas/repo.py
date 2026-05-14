@@ -39,13 +39,7 @@ class StoredRepo(BaseModel):
     """Deprecated in UI; kept for backward compatibility with stored JSON."""
     pattern_doc_paths: list[str] = Field(
         default_factory=list,
-        description=(
-            "Optional Markdown paths (repo-relative or absolute under workspace) for governance."
-        ),
-    )
-    governance_output_path: str | None = Field(
-        default=None,
-        description="If set, first-start / governance jobs write the checklist Markdown here.",
+        description="Optional Markdown paths (repo-relative or absolute under workspace) for agent context.",
     )
     agent_collection_month: str | None = Field(
         default=None,
@@ -147,7 +141,6 @@ class StoredRepoPatch(BaseModel):
     analysis_guidance: str | None = None
     pattern_intents: list[PatternIntent] | None = None
     pattern_doc_paths: list[str] | None = None
-    governance_output_path: str | None = None
     agent_collection_month: str | None = None
     agent_collection_week: str | None = None
     agent_worker_target_week: str | None = None

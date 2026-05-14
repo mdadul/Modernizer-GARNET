@@ -48,7 +48,7 @@ def agent_preflight_payload(repo_id: str) -> dict[str, Any]:
 
     region = (prof.bedrock.region or "").strip() or os.environ.get("AWS_REGION", "")
     bedrock_ok = bool(region)
-    if (prof.agents.discovery_llm_enabled or prof.agents.governance_llm_enabled) and not bedrock_ok:
+    if prof.agents.discovery_llm_enabled and not bedrock_ok:
         warnings.append("LLM steps may be skipped until `bedrock.region` or `AWS_REGION` is set.")
 
     backlog_path, _runs_path = _resolve_paths(
