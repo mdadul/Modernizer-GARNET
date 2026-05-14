@@ -84,7 +84,7 @@ def run_planner(
         finding.line,
         profile.subagents.max_file_context_chars,
     )
-    mod = build_modernization_context(profile, repo_root, finding.pattern_id, dry_run=dry_run)
+    mod = build_modernization_context(profile, repo_root, dry_run=dry_run)
 
     caller_sample = "\n".join(impact.callers[:30])
     user = f"""Map the full scope of this modernization task.

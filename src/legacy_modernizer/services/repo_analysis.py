@@ -66,17 +66,12 @@ def iter_repo_analysis_events(repo_id: str, dry_run: bool) -> Iterator[dict[str,
     }
 
     prof = RepoProfile.load(prof_path)
-    n_yaml = len(prof.patterns)
-    prof_msg = (
-        f'Loaded profile "{prof.name}" ({prof.language}) with {n_yaml} '
-        "detection pattern(s) from YAML."
-    )
-    if n_yaml == 0:
-        prof_msg += (
-            " With no regex rules yet, discovery will only populate the backlog if LLM "
-            "refinement finds issues or you add patterns under `patterns:` in the profile. "
-            "Operator guidance from the dashboard is still streamed for context."
-        )
+    guidance_check = (stored.analysis_guidance or "").strip()
+    prof_msg = f'Loaded profile "{prof.name}" ({prof.language}).'
+    if guidance_check:
+        prof_msg += " LLM-driven discovery active (analysis_guidance is set)."
+    else:
+        prof_msg += " No analysis_guidance set — backlog will remain empty."
     yield {
         "type": "thought",
         "agent": "Profile",
@@ -116,10 +111,7 @@ def iter_repo_analysis_events(repo_id: str, dry_run: bool) -> Iterator[dict[str,
     yield {
         "type": "thought",
         "agent": "Discovery",
-        "message": (
-            "Scanning the tree with profile regex + globs "
-            "(this may take a moment on large trees)."
-        ),
+        "message": "Running LLM-driven discovery from analysis_guidance.",
     }
 
     backlog_path, runs_path = _resolve_paths(
@@ -150,10 +142,7 @@ def iter_repo_analysis_events(repo_id: str, dry_run: bool) -> Iterator[dict[str,
         yield {
             "type": "thought",
             "agent": "Discovery",
-            "message": (
-                "Dry run: skipping Bedrock-backed discovery refinement "
-                "(regex scan still runs)."
-            ),
+            "message": "Dry run: skipping Bedrock-backed discovery (analysis_guidance still streamed).",
         }
 
     try:
@@ -162,6 +151,7 @@ def iter_repo_analysis_events(repo_id: str, dry_run: bool) -> Iterator[dict[str,
             prof,
             backlog_path,
             runs_path,
+            analysis_guidance=stored.analysis_guidance or "",
             collection_month=None,
             max_new_tasks=None,
             dry_run=dry_run,

@@ -151,10 +151,11 @@ def invoke_llm_json_with_tools(
     tools: list[BaseTool],
     *,
     system_prompt: str | None = None,
+    max_rounds: int | None = None,
 ) -> dict[str, Any]:
     """Tool-use completion that parses JSON from the final text response."""
     text = invoke_llm_with_tools(
-        profile, user_prompt, tools, system_prompt=system_prompt
+        profile, user_prompt, tools, system_prompt=system_prompt, max_rounds=max_rounds
     )
     if not text:
         return {"_error": "empty_response"}

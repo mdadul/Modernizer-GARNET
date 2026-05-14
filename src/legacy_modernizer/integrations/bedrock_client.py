@@ -106,7 +106,7 @@ class BedrockClient:
             model=self.model_id,
             region_name=self.region,
             max_tokens=self.max_tokens,
-            client_kwargs={"config": cfg},
+            config=cfg,
             **({"additional_model_request_fields": extra_fields} if extra_fields else {}),
         )
         if tools:

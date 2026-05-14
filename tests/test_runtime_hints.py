@@ -31,16 +31,15 @@ def test_composer_php_hint_platform(tmp_path: Path) -> None:
     assert "8.2" in h
 
 
-def test_build_modernization_context_includes_pattern(tmp_path: Path) -> None:
+def test_build_modernization_context_includes_principles(tmp_path: Path) -> None:
     prof = RepoProfile.load(EXAMPLE_PROFILE)
-    text = build_modernization_context(prof, tmp_path, "legacy_mysql_api")
-    assert "PDO" in text or "mysql" in text.lower()
+    text = build_modernization_context(prof, tmp_path)
     assert "Target PHP" in text
 
 
 def test_build_modernization_context_appends_operator_docs(tmp_path: Path) -> None:
     prof = RepoProfile.load(EXAMPLE_PROFILE)
     (tmp_path / "AGENTS.md").write_text("# Team\nUse strict types.", encoding="utf-8")
-    text = build_modernization_context(prof, tmp_path, "legacy_mysql_api", dry_run=False)
+    text = build_modernization_context(prof, tmp_path, dry_run=False)
     assert "Repo operator skills" in text
     assert "strict types" in text

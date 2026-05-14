@@ -102,7 +102,7 @@ def run_analyst(
         profile.subagents.max_file_context_chars,
     )
     caller_count = len(impact.callers)
-    mod = build_modernization_context(profile, repo_root, finding.pattern_id, dry_run=dry_run)
+    mod = build_modernization_context(profile, repo_root, dry_run=dry_run)
 
     planner_section = ""
     if planner_payload and isinstance(planner_payload, dict) and planner_payload:
