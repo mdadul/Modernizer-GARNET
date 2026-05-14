@@ -1,0 +1,177 @@
+/**
+ * Pitch deck theme — CSS variables scoped to [data-pitch-root].
+ * Token names mirror brand spec (primary/secondary/semantic/text/grey).
+ * Do not use these variables outside the pitch route.
+ */
+[data-pitch-root] {
+  /* Primary (blue) */
+  --pitch-primary-lighter: #d9dcf2;
+  --pitch-primary-light: #97a1e7;
+  --pitch-primary-main: #4051bf;
+  --pitch-primary-dark: #23339a;
+  --pitch-primary-darker: #0c186a;
+
+  /* Secondary (orange) */
+  --pitch-secondary-lighter: #ffd7bd;
+  --pitch-secondary-light: #fba76f;
+  --pitch-secondary-main: #f16a22;
+  --pitch-secondary-dark: #d04d0b;
+  --pitch-secondary-darker: #9e3a00;
+
+  /* Semantic */
+  --pitch-error-lighter: #fde8ea;
+  --pitch-error-light: #febec4;
+  --pitch-error-main: #f25a68;
+  --pitch-error-dark: #cd3745;
+  --pitch-error-darker: #a51d2b;
+
+  --pitch-warning-lighter: #fff2db;
+  --pitch-warning-light: #ffd58a;
+  --pitch-warning-main: #ffb838;
+  --pitch-warning-dark: #e6910a;
+  --pitch-warning-darker: #985e01;
+
+  --pitch-info-lighter: #e0f2ff;
+  --pitch-info-light: #9ed4fa;
+  --pitch-info-main: #268ed9;
+  --pitch-info-dark: #0062a8;
+  --pitch-info-darker: #054d80;
+
+  --pitch-success-lighter: #e6f9f1;
+  --pitch-success-light: #afe9d1;
+  --pitch-success-main: #1fa881;
+  --pitch-success-dark: #148555;
+  --pitch-success-darker: #085e38;
+
+  /* Text */
+  --pitch-text-primary: #454e6e;
+  --pitch-text-secondary: #636b88;
+  --pitch-text-disabled: rgba(0, 0, 0, 0.38);
+
+  /* Chrome */
+  --pitch-canvas: #f8f9fc;
+  --pitch-icon: #7d88a1;
+
+  /* Grey */
+  --pitch-grey-50: #f8f9fc;
+  --pitch-grey-100: #f2f4f8;
+  --pitch-grey-200: #edeff3;
+  --pitch-grey-300: #dee2e7;
+  --pitch-grey-400: #c4cad4;
+  --pitch-grey-500: #97a2b4;
+  --pitch-grey-600: #7d88a1;
+  --pitch-grey-700: #636b88;
+  --pitch-grey-800: #454e6e;
+  --pitch-grey-900: #162741;
+
+  background-color: var(--pitch-canvas);
+  color: var(--pitch-text-primary);
+  font-family:
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+}
+
+[data-pitch-root] .pitch-surface-card {
+  background-color: #fff;
+  border: 1px solid var(--pitch-grey-300);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgb(22 39 65 / 0.06);
+}
+
+[data-pitch-root] .pitch-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: #fff;
+  background-color: var(--pitch-primary-main);
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+[data-pitch-root] .pitch-btn-primary:hover {
+  background-color: var(--pitch-primary-dark);
+}
+
+[data-pitch-root] .pitch-btn-primary:focus-visible {
+  outline: 2px solid var(--pitch-primary-light);
+  outline-offset: 2px;
+}
+
+[data-pitch-root] .pitch-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  color: #fff;
+  background-color: var(--pitch-secondary-main);
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+[data-pitch-root] .pitch-btn-secondary:hover {
+  background-color: var(--pitch-secondary-dark);
+}
+
+[data-pitch-root] .pitch-btn-secondary:focus-visible {
+  outline: 2px solid var(--pitch-secondary-light);
+  outline-offset: 2px;
+}
+
+[data-pitch-root] .pitch-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 0.5rem;
+  font-weight: 500;
+  font-size: 0.875rem;
+  color: var(--pitch-primary-main);
+  background: transparent;
+  border: 1px solid var(--pitch-grey-300);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+[data-pitch-root] .pitch-btn-ghost:hover {
+  background-color: var(--pitch-grey-100);
+  border-color: var(--pitch-grey-400);
+}
+
+[data-pitch-root] .pitch-btn-ghost:focus-visible {
+  outline: 2px solid var(--pitch-primary-light);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-pitch-root] .pitch-btn-primary,
+  [data-pitch-root] .pitch-btn-secondary {
+    transition: none;
+  }
+}

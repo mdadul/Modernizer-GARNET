@@ -1,0 +1,88 @@
+# Workflow template — copy into the **target monolith** repository (Mode A).
+# See docs/deployment.md for secrets and IAM setup.
+
+name: Legacy modernizer
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "discover | worker"
+        required: true
+        default: discover
+        type: choice
+        options:
+          - discover
+          - worker
+      dry_run:
+        description: "Worker only — pass --dry-run"
+        required: false
+        default: true
+        type: boolean
+      max_tasks:
+        description: "Worker only — max tasks per run"
+        required: false
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: legacy-modernizer-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  modernize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Replace with your install path (vendored package, index, or git URL).
+      - name: Install legacy-modernizer
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Configure AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Run discover
+        if: github.event.inputs.mode == 'discover'
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.MODERNIZER_GH_PAT }}
+        run: |
+          modernize discover --repo-root . --profile data/profiles/example-php.yaml
+
+      - name: Run worker
+        if: github.event.inputs.mode == 'worker'
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.MODERNIZER_GH_PAT }}
+        run: |
+          ARGS="--repo-root . --profile data/profiles/example-php.yaml --max-tasks ${{ github.event.inputs.max_tasks }}"
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          modernize worker $ARGS
+
+      - name: Upload processed state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modernizer-processed
+          path: |
+            data/processed/backlog.json
+            data/processed/worker_runs.jsonl
+          if-no-files-found: ignore

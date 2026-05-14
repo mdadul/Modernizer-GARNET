@@ -1,0 +1,121 @@
+import { z } from 'zod'
+
+export const PatternIntentSchema = z.object({
+  id: z.string(),
+  legacy_label: z.string(),
+  modern_approach: z.string(),
+  notes: z.string(),
+})
+
+export const StoredRepoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  repo_root: z.string(),
+  profile_path: z.string(),
+  backlog_path: z.string().nullable(),
+  runs_log_path: z.string().nullable(),
+  github_repository: z.string().nullable().optional(),
+  analysis_guidance: z.string().nullable().optional(),
+  pattern_intents: z.array(PatternIntentSchema).default([]),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+
+export const DashboardReposResponseSchema = z.object({
+  repos: z.array(StoredRepoSchema),
+})
+
+export const RepoEnvelopeSchema = z.object({
+  repo: StoredRepoSchema,
+})
+
+export const HealthResponseSchema = z.object({
+  ok: z.boolean(),
+  workspace_root: z.string().nullable().optional(),
+  workspace_enforced: z.boolean().optional(),
+  dashboard_catalog: z.string().optional(),
+})
+
+export const BoardTaskSchema = z.object({
+  task_id: z.string(),
+  status: z.string(),
+  kanban_column: z.enum(['todo', 'doing', 'review', 'done', 'attention']),
+  pattern_id: z.string(),
+  priority: z.number(),
+  findings_count: z.number(),
+  pr_url: z.string().nullable(),
+  branch_name: z.string().nullable(),
+  last_error: z.string().nullable(),
+  headline: z.string(),
+  meta: z.record(z.string(), z.unknown()).default({}),
+})
+
+export const FindingSchema = z.object({
+  id: z.string(),
+  file_path: z.string(),
+  line: z.coerce.number(),
+  pattern_id: z.string(),
+  snippet: z.string(),
+  snippet_hash: z.string(),
+  severity: z.string(),
+})
+
+export const WorkerRunRecordSchema = z
+  .object({
+    run_id: z.string(),
+    task_id: z.string(),
+    started_at: z.string(),
+    outcome: z.string(),
+    pr_url: z.string().nullable().optional(),
+    log_ref: z.string().nullable().optional(),
+    failure_stage: z.string().nullable().optional(),
+    detail: z.string().nullable().optional(),
+  })
+  .passthrough()
+
+export const BacklogTaskDetailSchema = BoardTaskSchema.extend({
+  findings: z.array(FindingSchema),
+  content_hash: z.string(),
+})
+
+export const BacklogTaskDetailResponseSchema = z.object({
+  task: BacklogTaskDetailSchema,
+  worker_runs: z.array(WorkerRunRecordSchema),
+  runs_log_path: z.string().optional(),
+})
+
+export const BacklogBoardResponseSchema = z.object({
+  tasks: z.array(BoardTaskSchema),
+  hint: z.string(),
+  updated_at: z.string(),
+  backlog_path: z.string().optional(),
+  runs_log_path: z.string().optional(),
+})
+
+export const DeleteRepoResponseSchema = z.object({
+  ok: z.boolean(),
+})
+
+/** POST `/api/dashboard/repos/{id}/analyze-jobs` success body (extra keys ignored). */
+export const AnalyzeJobStartResponseSchema = z
+  .object({
+    stream_url: z.string(),
+  })
+  .passthrough()
+
+export const FromGitHubSetupSchema = z.object({
+  github_repository: z.string(),
+  detected_language: z.string(),
+  default_branch: z.string(),
+  clone_hint: z.string().optional(),
+})
+
+export const FromGitHubResponseSchema = z.object({
+  repo: StoredRepoSchema,
+  setup: FromGitHubSetupSchema,
+})
+
+export type StoredRepo = z.infer<typeof StoredRepoSchema>
+export type PatternIntent = z.infer<typeof PatternIntentSchema>
+export type BacklogBoardResponse = z.infer<typeof BacklogBoardResponseSchema>
+export type BacklogTaskDetailResponse = z.infer<typeof BacklogTaskDetailResponseSchema>

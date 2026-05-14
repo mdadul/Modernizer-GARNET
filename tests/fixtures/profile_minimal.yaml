@@ -1,0 +1,40 @@
+name: test-fixture
+language: php
+
+patterns:
+  - id: legacy_mysql_api
+    description: mysql_* API
+    regex: "\\bmysql_(connect|query|fetch)\\s*\\("
+    include_globs:
+      - "**/*.php"
+    exclude_globs:
+      - "**/vendor/**"
+    severity: warning
+    priority: 5
+
+impact_recipes: []
+
+gate_thresholds:
+  max_callers: 500
+  max_blast_radius: 5000
+  critical_path_keywords: []
+
+validation_steps: []
+
+github:
+  base_branch: main
+  pr_labels:
+    - automated
+  branch_prefix: agent/modernize
+
+bedrock:
+  model_id: anthropic.claude-3-5-sonnet-20240620-v1:0
+
+persistence:
+  backend: json
+  backlog_path: data/processed/backlog.json
+  runs_log_path: data/processed/worker_runs.jsonl
+
+policies:
+  tasks_per_invocation: 1
+  max_findings_per_discover: 100

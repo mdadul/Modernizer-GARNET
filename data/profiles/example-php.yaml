@@ -1,0 +1,114 @@
+name: example-php-monolith
+language: php
+
+patterns:
+  - id: legacy_mysql_api
+    description: Detect mysql_* procedural API usage (pilot).
+    regex: "\\bmysql_(connect|query|fetch)\\s*\\("
+    include_globs:
+      - "**/*.php"
+    exclude_globs:
+      - "**/vendor/**"
+    severity: warning
+    priority: 10
+    modern_equivalent: >-
+      Replace mysql_* with PDO (preferred) or mysqli with prepared statements; inject
+      dependencies instead of global connection handles where the codebase already uses DI.
+    migration_hints:
+      - "Use PDO::__construct DSN + PDO::ATTR_ERRMODE_EXCEPTION."
+      - "Wrap legacy procedural blocks in a small class or closure only if it reduces coupling without a large rewrite."
+      - "Prefer explicit return types on new/changed functions."
+    avoid_in_fix:
+      - "Do not add new mysql_* calls."
+      - "Do not downgrade error reporting or rely on @-silencing for control flow."
+
+impact_recipes:
+  - id: callers
+    rg_args:
+      - "--max-count"
+      - "50"
+      - "mysql_"
+
+gate_thresholds:
+  max_callers: 80
+  max_blast_radius: 500
+  critical_path_keywords:
+    - payment_gateway_core
+
+human_loop:
+  publish_mode: draft_pr
+  critical_path_publish: draft_only
+  pr_reviewers: []
+  review_checklist:
+    - "Confirm CI passes and spot-check behavior on touched paths."
+    - "Verify no new credentials or broad suppression of errors."
+
+autonomy:
+  preflight_enabled: true
+  require_clean_worktree: true
+  git_fetch_before_pick: true
+
+agents:
+  governance_llm_enabled: true
+  discovery_llm_enabled: true
+  governance_doc_path: ""
+
+validation_steps:
+  - id: php_syntax
+    command: "find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l"
+    timeout_sec: 120
+
+github:
+  base_branch: main
+  # repository: "myorg/monolith"  # owner/repo for PRs (or set GITHUB_REPOSITORY)
+  # use_gh_cli: true              # local server: `gh auth` + git push origin + gh pr create
+  pr_labels:
+    - automated
+    - legacy-modernizer
+  branch_prefix: agent/modernize
+
+bedrock:
+  model_id: anthropic.claude-3-5-sonnet-20240620-v1:0
+  max_tokens: 4096
+
+persistence:
+  backend: json
+  backlog_path: data/processed/backlog.json
+  runs_log_path: data/processed/worker_runs.jsonl
+
+policies:
+  tasks_per_invocation: 1
+  dry_run: false
+  max_findings_per_discover: 500
+  on_validation_failure: comment_pr
+  # worker_collection_month: "2026-05"  # optional: only work tasks tagged for that month
+
+modernization:
+  target_php: "8.2"
+  framework: ""
+  principles:
+    - "Match existing project patterns (namespaces, autoloading) when visible in context."
+    - "Prefer small, reviewable diffs: change only what is needed for the finding unless Architect expands scope."
+    - "Use attributes only if the repo already uses PHP 8 attributes; otherwise avoid new magic."
+  libraries_preferred:
+    - "PDO for database access"
+  reference_urls:
+    - "https://www.php.net/manual/en/mysqlinfo.api.choosing.php"
+  composer_path: "composer.json"
+  infer_runtime_from_composer: true
+  enforce_strict_types: false
+
+# Worker LLM roles: Analyst (risk + optional veto) → Architect (plan) → Engineer (patches).
+# Set enabled: false to use a single Engineer step only (faster, fewer Bedrock calls).
+subagents:
+  enabled: true
+  analyst_veto_enabled: true
+  run_llm_in_dry_run: false
+  max_file_context_chars: 12000
+
+# Slack integration is optional and ignored operationally when disabled (default).
+slack:
+  enabled: false
+  notify_on_pr: true
+  webhook_env_var: "SLACK_WEBHOOK_URL"
+  bot_username: "legacy-modernizer"

@@ -1,0 +1,124 @@
+"""Planner subagent: broad codebase scope mapping before Analyst risk assessment."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+from legacy_modernizer.backlog.models import BacklogTask
+from legacy_modernizer.graphs.llm_utils import (
+    invoke_llm_json,
+    invoke_llm_json_with_tools,
+    maybe_repair_llm_json,
+)
+from legacy_modernizer.graphs.subagents.context import read_surrounding_context
+from legacy_modernizer.graphs.subagents.modernization_context import build_modernization_context
+from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.services.impact import ImpactResult
+from legacy_modernizer.tools.agent_tools import ANALYSIS_TOOL_SCHEMAS
+
+logger = logging.getLogger(__name__)
+
+SYSTEM = """You are the Planner subagent for a legacy-code modernization pipeline.
+
+Your job is to **map the full scope** of a modernization task BEFORE the Analyst makes a \
+risk decision. Use your tools aggressively to understand the codebase.
+
+## Process (follow these steps)
+1. Use `list_files` to understand the directory structure around the finding file.
+2. Use `read_file` to read the finding file and 1-2 closely related files.
+3. Use `find_imports` to discover which other files import or reference the affected symbol/module.
+4. Use `search_code` to find all usages of the legacy pattern across the repo.
+5. Synthesize: what is the true blast radius? What is the recommended approach?
+
+## Output format
+Output a single JSON object (raw JSON only, no markdown fences):
+- scope_summary (string): what files are actually affected and why
+- related_files (array of strings): repo-relative paths you read or found relevant
+- dependency_chain (array of strings): ordered chain from finding file to top-level callers
+- risk_areas (array of strings): specific concerns to flag for the Analyst
+- recommended_approach (string): high-level modernization strategy based on what you found
+"""
+
+
+def run_planner(
+    profile: RepoProfile,
+    repo_root: Path,
+    task: BacklogTask,
+    impact: ImpactResult,
+    *,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Run the Planner subagent to map codebase scope before Analyst."""
+    if not profile.subagents.enabled or not profile.subagents.planner_enabled:
+        return {"planner_payload": {}}
+
+    if dry_run and not profile.subagents.run_llm_in_dry_run:
+        return {
+            "planner_payload": {
+                "scope_summary": "dry_run stub",
+                "related_files": [],
+                "dependency_chain": [],
+                "risk_areas": [],
+                "recommended_approach": "",
+            }
+        }
+
+    finding = task.findings[0] if task.findings else None
+    if not finding:
+        return {"planner_payload": {}}
+
+    ctx = read_surrounding_context(
+        repo_root,
+        finding.file_path,
+        finding.line,
+        profile.subagents.max_file_context_chars,
+    )
+    mod = build_modernization_context(profile, repo_root, finding.pattern_id, dry_run=dry_run)
+
+    caller_sample = "\n".join(impact.callers[:30])
+    user = f"""Map the full scope of this modernization task.
+
+Finding:
+- file: {finding.file_path}
+- line: {finding.line}
+- pattern_id: {finding.pattern_id}
+- snippet: {finding.snippet}
+
+Known impact (from ripgrep):
+- blast_radius_score: {impact.blast_radius}
+- caller_hits: {len(impact.callers)}
+- critical_path_flag: {impact.critical_path}
+- caller sample:
+{caller_sample or "(none)"}
+
+File context (surrounding code):
+{ctx or "(none)"}
+
+{mod}
+
+Use your tools (list_files, read_file, find_imports, search_code) to deeply understand \
+the codebase before answering. Explore at least 3-5 files.
+"""
+
+    data = invoke_llm_json_with_tools(
+        profile, user, repo_root, ANALYSIS_TOOL_SCHEMAS, system_prompt=SYSTEM
+    )
+    data = maybe_repair_llm_json(
+        profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000]
+    )
+
+    payload: dict[str, Any] = {
+        "scope_summary": str(data.get("scope_summary", ""))[:2000],
+        "related_files": [str(f) for f in (data.get("related_files") or [])[:24]],
+        "dependency_chain": [str(d) for d in (data.get("dependency_chain") or [])[:16]],
+        "risk_areas": [str(r) for r in (data.get("risk_areas") or [])[:12]],
+        "recommended_approach": str(data.get("recommended_approach", ""))[:1500],
+    }
+    logger.info(
+        "planner subagent: related_files=%s risk_areas=%s",
+        len(payload["related_files"]),
+        len(payload["risk_areas"]),
+    )
+    return {"planner_payload": payload}

@@ -1,0 +1,12 @@
+# Copy to data/registry.yaml (or path of your choice) and adjust.
+# Each repo is independent: its own checkout root + profile + optional pattern docs.
+version: 1
+repos:
+  - id: example-service
+    enabled: true
+    repo_root: /opt/modernizer/worktrees/example-service
+    profile: profiles/example-php.yaml
+    pattern_docs:
+      - docs/repos/example-service/patterns.md
+    governance_output: data/governance/example-service.md
+    notes: "Monthly discover + worker driven by cron; see docs/platform-overview.md"
