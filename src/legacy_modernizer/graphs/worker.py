@@ -44,6 +44,50 @@ from legacy_modernizer.services.validation_runner import run_validations
 logger = logging.getLogger(__name__)
 
 
+def _resolve_github_push_mode(profile: RepoProfile) -> str:
+    """Return ``'gh_cli'`` or ``'token'`` — whichever is usable on this machine.
+
+    Resolution order:
+    1. ``use_gh_cli=True`` + ``gh`` on PATH → gh_cli  (preferred for local dev)
+    2. ``use_gh_cli=True`` + ``gh`` missing but token set → token  (warn + fall back)
+    3. ``use_gh_cli=False`` + token set → token
+    4. ``use_gh_cli=False`` + no token but ``gh`` on PATH → gh_cli  (auto-upgrade)
+    5. Nothing usable → raise with a clear setup message
+    """
+    want_gh = profile.github.use_gh_cli
+    gh_on_path = gh_available()
+    token = resolve_token()
+
+    if want_gh:
+        if gh_on_path:
+            return "gh_cli"
+        if token:
+            logger.warning(
+                "github.use_gh_cli=true but `gh` was not found on PATH; "
+                "falling back to GH_TOKEN / GITHUB_TOKEN. "
+                "Run `brew install gh && gh auth login` to use the preferred local path."
+            )
+            return "token"
+        raise RuntimeError(
+            "`gh` was not found on PATH and no GH_TOKEN / GITHUB_TOKEN is set. "
+            "Run `gh auth login` to authenticate, or export GH_TOKEN."
+        )
+    else:
+        if token:
+            return "token"
+        if gh_on_path:
+            logger.info(
+                "github.use_gh_cli is false but no token is set and `gh` is available; "
+                "switching to gh CLI automatically. "
+                "Set github.use_gh_cli: true in the profile to make this explicit."
+            )
+            return "gh_cli"
+        raise RuntimeError(
+            "GitHub auth missing: export GH_TOKEN / GITHUB_TOKEN, or set "
+            "github.use_gh_cli: true in the profile and run `gh auth login`."
+        )
+
+
 def _github_compare_url(owner: str, repo: str, base: str, head: str) -> str:
     return f"https://github.com/{owner}/{repo}/compare/{base}...{head}"
 
@@ -157,8 +201,12 @@ def _planner_node(state: dict[str, Any]) -> dict[str, Any]:
     task: BacklogTask = state["task"]
     impact = state["impact"]
     dry_run = bool(state.get("dry_run"))
-    out = run_planner(profile, repo_root, task, impact, dry_run=dry_run)
-    return {**state, **out}
+    try:
+        out = run_planner(profile, repo_root, task, impact, dry_run=dry_run)
+        return {**state, **out}
+    except Exception as exc:
+        logger.error("planner node failed — continuing without planner context: %s", exc, exc_info=True)
+        return {**state, "planner_payload": None, "planner_error": str(exc)}
 
 
 def _analyst_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -168,21 +216,32 @@ def _analyst_node(state: dict[str, Any]) -> dict[str, Any]:
     impact = state["impact"]
     dry_run = bool(state.get("dry_run"))
     planner_payload = state.get("planner_payload")
-    out = run_analyst(
-        profile,
-        repo_root,
-        task,
-        impact,
-        dry_run=dry_run,
-        planner_payload=planner_payload,
-    )
-    merged = {**state, **out}
-    if not out.get("analyst_go", True):
-        reasons = list(state.get("gate_reasons") or [])
-        reasons.append("analyst_veto")
-        merged["gate_reasons"] = reasons
-        merged["go"] = False
-    return merged
+    try:
+        out = run_analyst(
+            profile,
+            repo_root,
+            task,
+            impact,
+            dry_run=dry_run,
+            planner_payload=planner_payload,
+        )
+        merged = {**state, **out}
+        if not out.get("analyst_go", True):
+            reasons = list(state.get("gate_reasons") or [])
+            reasons.append("analyst_veto")
+            merged["gate_reasons"] = reasons
+            merged["go"] = False
+        return merged
+    except Exception as exc:
+        logger.error("analyst node failed: %s", exc, exc_info=True)
+        reasons = list(state.get("gate_reasons") or []) + ["analyst_error"]
+        return {
+            **state,
+            "analyst_go": False,
+            "analyst_error": str(exc),
+            "gate_reasons": reasons,
+            "go": False,
+        }
 
 
 def _route_after_analyst(state: dict[str, Any]) -> str:
@@ -199,11 +258,35 @@ def _architect_node(state: dict[str, Any]) -> dict[str, Any]:
     dry_run = bool(state.get("dry_run"))
     analyst_report = state.get("analyst_report") or {}
     planner_payload = state.get("planner_payload")
-    out = run_architect(
-        profile, repo_root, task, impact, analyst_report, dry_run=dry_run,
-        planner_payload=planner_payload,
-    )
-    return {**state, **out}
+    try:
+        out = run_architect(
+            profile,
+            repo_root,
+            task,
+            impact,
+            analyst_report,
+            dry_run=dry_run,
+            planner_payload=planner_payload,
+            analyst_go=state.get("analyst_go", True),
+        )
+        return {**state, **out}
+    except Exception as exc:
+        logger.error("architect node failed: %s", exc, exc_info=True)
+        reasons = list(state.get("gate_reasons") or []) + ["architect_error"]
+        return {
+            **state,
+            "refactoring_plan": "",
+            "architect_payload": {},
+            "architect_error": str(exc),
+            "gate_reasons": reasons,
+            "go": False,
+        }
+
+
+def _route_after_architect(state: dict[str, Any]) -> str:
+    if state.get("architect_error"):
+        return "finalize_no_pr"
+    return "engineer"
 
 
 def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -211,16 +294,30 @@ def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
     repo_root = Path(state["repo_root"])
     task: BacklogTask = state["task"]
     dry_run = bool(state.get("dry_run"))
-    out = run_engineer(
-        profile,
-        repo_root,
-        task,
-        analyst_report=state.get("analyst_report") or {},
-        refactoring_plan=str(state.get("refactoring_plan") or ""),
-        architect_payload=state.get("architect_payload") or {},
-        dry_run=dry_run,
-    )
-    return {**state, **out}
+    try:
+        out = run_engineer(
+            profile,
+            repo_root,
+            task,
+            analyst_report=state.get("analyst_report") or {},
+            refactoring_plan=str(state.get("refactoring_plan") or ""),
+            architect_payload=state.get("architect_payload") or {},
+            dry_run=dry_run,
+        )
+        merged = {**state, **out}
+        if not out.get("file_changes"):
+            reasons = list(state.get("gate_reasons") or []) + ["empty_patch"]
+            merged["gate_reasons"] = reasons
+        return merged
+    except Exception as exc:
+        logger.error("engineer node failed: %s", exc, exc_info=True)
+        return {
+            **state,
+            "file_changes": [],
+            "refactor_summary": "",
+            "scope_relaxed": False,
+            "engineer_error": str(exc),
+        }
 
 
 def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
@@ -237,7 +334,7 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
     for change in state.get("file_changes") or []:
         rel = change.get("path")
         content = change.get("content")
-        if not rel or content is None:
+        if not rel or not content:
             continue
         assert_write_path_allowed(str(rel), profile.guardrails)
         target = (repo_root / rel).resolve()
@@ -246,11 +343,31 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(str(content), encoding="utf-8")
         n_writes += 1
-    git_commit_all(
+    if n_writes == 0:
+        logger.error("worker.pr: reached _apply_and_pr with no file changes — aborting push")
+        try:
+            git_checkout(repo_root, profile.github.base_branch)
+        except Exception:
+            pass
+        return {**state, "pr_url": None, "branch_compare_url": None, "pr_number": None}
+    committed = git_commit_all(
         repo_root,
         f"chore(modernizer): task {task.task_id}",
-        allow_empty=not bool(state.get("file_changes")),
+        allow_empty=False,
     )
+    if not committed and n_writes > 0:
+        logger.warning(
+            "worker.pr: %d file(s) written but git found no diff — "
+            "engineer output is identical to repo HEAD; skipping push",
+            n_writes,
+        )
+        return {
+            **state,
+            "pr_url": None,
+            "branch_name": branch,
+            "branch_compare_url": None,
+            "pr_number": None,
+        }
     title = f"Modernize {task.pattern_id} ({task.task_id[:8]})"
     plan = str(state.get("refactoring_plan") or "").strip()
     if len(plan) > 6000:
@@ -306,12 +423,22 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
             "This PR is opened as **draft** when applicable._\n\n"
         )
 
+    scope_relaxed_banner = ""
+    if state.get("scope_relaxed"):
+        scope_relaxed_banner = (
+            "## ⚠ Scope relaxed\n"
+            "_The engineer's initial output fell outside the architect's `files_to_touch` list. "
+            "The path filter was relaxed automatically. Changes may exceed the planned scope — "
+            "**review carefully before merging.**_\n\n"
+        )
+
     body_lines = [
         f"Task `{task.task_id}`",
         f"Pattern: `{task.pattern_id}`",
         f"Summary: {state.get('refactor_summary','')}",
         "",
         empty_banner,
+        scope_relaxed_banner,
         analyst_block,
         arch_extra,
         "## Architect plan",
@@ -337,21 +464,13 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
     reviewers = [r.strip() for r in hl.pr_reviewers if r.strip()]
     compare_url = _github_compare_url(owner, repo, profile.github.base_branch, branch)
 
+    push_mode = _resolve_github_push_mode(profile)
+
     if branch_only:
-        if profile.github.use_gh_cli:
-            if not gh_available():
-                raise RuntimeError(
-                    "profile.github.use_gh_cli is true but `gh` was not found on PATH. "
-                    "Install GitHub CLI or disable use_gh_cli."
-                )
+        if push_mode == "gh_cli":
             git_push_origin(repo_root, branch)
         else:
             token = resolve_token()
-            if not token:
-                raise RuntimeError(
-                    "GitHub token missing: set GH_TOKEN or GITHUB_TOKEN, "
-                    "or use github.use_gh_cli with gh auth for push."
-                )
             remote = authenticated_remote_url(token, owner, repo)
             git_push(repo_root, remote, branch)
         return {
@@ -364,12 +483,7 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
 
     pr_url: str | None = None
     pr_number: int | None = None
-    if profile.github.use_gh_cli:
-        if not gh_available():
-            raise RuntimeError(
-                "profile.github.use_gh_cli is true but `gh` was not found on PATH. "
-                "Install GitHub CLI or disable use_gh_cli."
-            )
+    if push_mode == "gh_cli":
         git_push_origin(repo_root, branch)
         pr_url = gh_pr_create(
             repo_root,
@@ -386,11 +500,6 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
         pr_number = parse_pr_number_from_url(pr_url)
     else:
         token = resolve_token()
-        if not token:
-            raise RuntimeError(
-                "GitHub token missing: set GH_TOKEN or GITHUB_TOKEN, or enable github.use_gh_cli "
-                "with `gh auth login` / `gh auth setup-git` for push + PR."
-            )
         remote = authenticated_remote_url(token, owner, repo)
         git_push(repo_root, remote, branch)
         with GitHubClient(token, owner, repo) as gh:
@@ -443,10 +552,10 @@ def _validation_policy_node(state: dict[str, Any]) -> dict[str, Any]:
     repo_root = Path(state["repo_root"])
     owner, repo = parse_github_repository(profile)
     detail = str(state.get("validation_detail") or "").strip()[:12000]
-    use_gh = profile.github.use_gh_cli and gh_available()
-    token = resolve_token()
-    if not use_gh and not token:
-        logger.warning("validation_policy: no GitHub token and gh unavailable; skipping %s", mode)
+    try:
+        push_mode = _resolve_github_push_mode(profile)
+    except RuntimeError as e:
+        logger.warning("validation_policy: GitHub auth unavailable; skipping %s: %s", mode, e)
         return state
     try:
         if mode == "comment_pr":
@@ -456,15 +565,17 @@ def _validation_policy_node(state: dict[str, Any]) -> dict[str, Any]:
                 "_This comment was posted by legacy-modernizer per "
                 "`policies.on_validation_failure: comment_pr`._"
             )
-            if use_gh:
+            if push_mode == "gh_cli":
                 gh_create_issue_comment(repo_root, owner, repo, pr_number, body[:65500])
             else:
+                token = resolve_token()
                 with GitHubClient(token, owner, repo) as gh:
                     gh.create_issue_comment(pr_number, body[:65500])
         elif mode == "draft_pr":
-            if use_gh:
+            if push_mode == "gh_cli":
                 gh_set_pull_draft(repo_root, owner, repo, pr_number, draft=True)
             else:
+                token = resolve_token()
                 with GitHubClient(token, owner, repo) as gh:
                     gh.set_pull_draft(pr_number, draft=True)
     except Exception as e:  # noqa: BLE001
@@ -563,11 +674,39 @@ def _finalize_no_pr(state: dict[str, Any]) -> dict[str, Any]:
         )
         return {**state, "final_outcome": "dry_run_no_go"}
     if task and not dry_run:
+        reasons = state.get("gate_reasons") or ["no_go"]
+        analyst_report = state.get("analyst_report") or {}
+        refactoring_plan = str(state.get("refactoring_plan") or "").strip()
+        node_error = state.get("analyst_error") or state.get("architect_error")
+        failure_stage = "gate"
+        if "empty_patch" in reasons:
+            failure_stage = "engineer"
+        elif "analyst_error" in reasons:
+            failure_stage = "analyst"
+        elif "architect_error" in reasons:
+            failure_stage = "architect"
+
+        detail_parts: list[str] = ["Reasons: " + ", ".join(reasons)]
+        risk = str(analyst_report.get("risk_notes") or "").strip()
+        if risk:
+            detail_parts.append(f"Risk: {risk[:400]}")
+        fm = analyst_report.get("failure_modes") or []
+        if fm:
+            detail_parts.append(f"Failure modes: {str(fm)[:300]}")
+        rationale = str(analyst_report.get("rationale") or "").strip()
+        if rationale:
+            detail_parts.append(f"Analyst rationale: {rationale[:400]}")
+        if "empty_patch" in reasons and refactoring_plan:
+            detail_parts.append(f"Architect plan: {refactoring_plan[:600]}")
+        if node_error:
+            detail_parts.append(f"Error: {node_error[:200]}")
+        detail = " | ".join(detail_parts)
+        detail = detail[:2000]
         env = store.load()
         for t in env.tasks:
             if t.task_id == task.task_id:
                 t.status = "blocked"
-                t.last_error = ",".join(state.get("gate_reasons") or ["no_go"])
+                t.last_error = detail
         store.save(env)
         store.append_run(
             WorkerRunRecord(
@@ -576,16 +715,20 @@ def _finalize_no_pr(state: dict[str, Any]) -> dict[str, Any]:
                 started_at=started,
                 outcome="blocked",
                 pr_url=None,
-                failure_stage="gate",
-                detail=",".join(state.get("gate_reasons") or ["no_go"])[:2000],
+                failure_stage=failure_stage,
+                detail=detail,
             )
         )
     return {**state, "final_outcome": "blocked"}
 
 
 def _route_after_engineer(state: dict[str, Any]) -> str:
+    if state.get("engineer_error"):
+        return "finalize_dry"
     if state.get("dry_run"):
         return "finalize_dry"
+    if not state.get("file_changes"):
+        return "finalize_no_pr"
     return "pr"
 
 
@@ -594,17 +737,21 @@ def _finalize_dry(state: dict[str, Any]) -> dict[str, Any]:
     run_id = state.get("run_id") or str(uuid.uuid4())
     started = datetime.now(UTC).isoformat()
     task: BacklogTask | None = state.get("task")
+    engineer_error = state.get("engineer_error")
+    outcome = "engineer_error" if engineer_error else "dry_run_go_path"
     if task:
         store.append_run(
             WorkerRunRecord(
                 run_id=run_id,
                 task_id=task.task_id,
                 started_at=started,
-                outcome="dry_run_go_path",
+                outcome=outcome,
                 pr_url=None,
+                failure_stage="engineer" if engineer_error else None,
+                detail=str(engineer_error)[:2000] if engineer_error else None,
             )
         )
-    return {**state, "final_outcome": "dry_run_go_path"}
+    return {**state, "final_outcome": outcome}
 
 
 def build_worker_graph() -> Any:
@@ -641,11 +788,15 @@ def build_worker_graph() -> Any:
         _route_after_analyst,
         {"architect": "architect", "finalize_no_pr": "finalize_no_pr"},
     )
-    g.add_edge("architect", "engineer")
+    g.add_conditional_edges(
+        "architect",
+        _route_after_architect,
+        {"engineer": "engineer", "finalize_no_pr": "finalize_no_pr"},
+    )
     g.add_conditional_edges(
         "engineer",
         _route_after_engineer,
-        {"finalize_dry": "finalize_dry", "pr": "pr"},
+        {"finalize_dry": "finalize_dry", "finalize_no_pr": "finalize_no_pr", "pr": "pr"},
     )
     g.add_edge("pr", "validate")
     g.add_edge("validate", "validation_policy")

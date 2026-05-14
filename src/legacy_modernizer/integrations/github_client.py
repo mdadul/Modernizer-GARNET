@@ -242,7 +242,7 @@ def git_checkout_new_branch(repo_root: Path, base_branch: str, new_branch: str) 
     )
 
 
-def git_commit_all(repo_root: Path, message: str, allow_empty: bool = False) -> None:
+def git_commit_all(repo_root: Path, message: str, allow_empty: bool = False) -> bool:
     subprocess.run(
         ["git", "-C", str(repo_root), "add", "-A"],
         check=True,
@@ -253,18 +253,33 @@ def git_commit_all(repo_root: Path, message: str, allow_empty: bool = False) -> 
         cmd.append("--allow-empty")
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0 and "nothing to commit" in (proc.stdout + proc.stderr):
-        return
+        return False
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr or proc.stdout)
+    return True
 
 
 def git_push(repo_root: Path, remote_url: str, branch: str) -> None:
-    subprocess.run(
-        ["git", "-C", str(repo_root), "push", remote_url, f"HEAD:refs/heads/{branch}"],
-        check=True,
+    """Push HEAD to the remote branch, using --force-with-lease so agent re-runs
+    can update an existing agent branch without overwriting concurrent human edits."""
+    proc = subprocess.run(
+        [
+            "git", "-C", str(repo_root),
+            "push", "--force-with-lease",
+            remote_url,
+            f"HEAD:refs/heads/{branch}",
+        ],
         capture_output=True,
         text=True,
+        timeout=300,
     )
+    if proc.returncode != 0:
+        raw = (proc.stderr or proc.stdout or "").strip()
+        # Scrub the token from error output so it never appears in logs.
+        safe_err = re.sub(r"https://[^@\s]+@", "https://<token>@", raw)
+        raise RuntimeError(
+            f"git push failed (exit {proc.returncode}): {safe_err[:2000]}"
+        )
 
 
 def authenticated_remote_url(token: str, owner: str, repo: str) -> str:

@@ -1,4 +1,4 @@
-export const DASHBOARD_TABS = ['overview', 'patterns', 'agent', 'analysis', 'board'] as const
+export const DASHBOARD_TABS = ['overview', 'patterns', 'agent', 'board'] as const
 export type DashboardTab = (typeof DASHBOARD_TABS)[number]
 
 export function normalizeDashboardTab(raw: string | null): DashboardTab {

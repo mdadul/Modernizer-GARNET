@@ -17,7 +17,7 @@ from legacy_modernizer.graphs.subagents.context import read_surrounding_context
 from legacy_modernizer.graphs.subagents.modernization_context import build_modernization_context
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.impact import ImpactResult
-from legacy_modernizer.tools.agent_tools import ANALYSIS_TOOL_SCHEMAS
+from legacy_modernizer.tools.agent_tools import make_analysis_tools
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,7 @@ Produce your JSON analysis only after completing these checks.
     use_tools = profile.subagents.enabled
     if use_tools:
         data = invoke_llm_json_with_tools(
-            profile, user, repo_root, ANALYSIS_TOOL_SCHEMAS, system_prompt=SYSTEM
+            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
         )
     else:
         data = invoke_llm_json(profile, user, system_prompt=SYSTEM)

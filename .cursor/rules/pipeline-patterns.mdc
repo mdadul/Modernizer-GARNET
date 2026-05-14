@@ -1,0 +1,92 @@
+---
+description: Conventions for LangGraph pipelines and Worker subagents (subagent structure, LLM helpers, JSON output, guards)
+alwaysApply: true
+---
+
+# Pipeline & Subagent Patterns
+
+## Subagent structure
+
+Every subagent in `graphs/subagents/` follows this contract:
+
+```python
+# 1. Module-level SYSTEM string (not a function)
+SYSTEM = """You are the Foo subagent..."""
+
+# 2. Single public entry point
+def run_foo(
+    profile: RepoProfile,
+    repo_root: Path,
+    task: BacklogTask,
+    impact: ImpactResult,
+    *,
+    dry_run: bool,
+) -> dict[str, Any]:
+    # 3. Enabled guard (return empty payload if disabled)
+    if not profile.subagents.enabled or not profile.subagents.foo_enabled:
+        return {"foo_payload": {}}
+
+    # 4. Dry-run stub guard
+    if dry_run and not profile.subagents.run_llm_in_dry_run:
+        return {"foo_payload": {"stub": "dry_run"}}
+
+    # 5. LLM call
+    data = invoke_llm_json_with_tools(profile, user, tools, system_prompt=SYSTEM)
+
+    # 6. Repair pass (always — catches _raw / _error stubs)
+    data = maybe_repair_llm_json(profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000])
+
+    # 7. Truncate output before returning
+    return {"foo_payload": {
+        "summary": str(data.get("summary", ""))[:2000],
+        "items": [str(x) for x in (data.get("items") or [])[:24]],
+    }}
+```
+
+## LLM helpers (from `graphs/llm_utils.py`)
+
+| Helper | Use when |
+|--------|----------|
+| `invoke_llm_json_with_tools` | Subagent needs tool calls (Planner, Analyst, Architect, Engineer) |
+| `invoke_llm_json` | Single-turn JSON, no tools (discovery refinement, governance) |
+| `invoke_llm_text` | Plain text response, no JSON parsing needed |
+| `maybe_repair_llm_json` | Always call after `invoke_llm_json*` — retries if output was `_raw`/`_error` |
+
+```python
+# ✅ Correct — always repair
+data = invoke_llm_json_with_tools(profile, user, tools, system_prompt=SYSTEM)
+data = maybe_repair_llm_json(profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000])
+
+# ❌ Wrong — skipping repair drops malformed LLM responses silently
+data = invoke_llm_json_with_tools(profile, user, tools, system_prompt=SYSTEM)
+return data
+```
+
+## Tools
+
+```python
+# Analysis subagents (Planner, Analyst, Architect) — read/search only
+tools = make_analysis_tools(repo_root, profile)
+
+# Engineer — also gets write/linter tools
+tools = make_engineer_tools(repo_root, profile)
+```
+
+Cap is `profile.subagents.max_tool_calls_per_agent`. Never pass a hard-coded cap.
+
+## JSON output instructions in SYSTEM prompts
+
+LLM output must be raw JSON only. Always include in every SYSTEM prompt:
+
+```
+Output a single JSON object (raw JSON only, no markdown fences, no prose).
+```
+
+And for Engineer output specifically, include the full `_JSON_DISCIPLINE` block from `engineer.py` — don't paraphrase it.
+
+## Registering a new subagent
+
+1. Create `graphs/subagents/my_subagent.py` following the structure above
+2. Export `run_my_subagent` from `graphs/subagents/__init__.py`
+3. Add `my_subagent_enabled: bool = True` to `SubagentConfig` in `profile.py`
+4. Add a node + edge in `graphs/worker.py` — place it in the Planner→Analyst→Architect→Engineer chain at the correct position

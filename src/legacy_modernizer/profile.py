@@ -222,8 +222,9 @@ class GitHubIntegration(BaseModel):
     )
     repository: str = ""
     """If set (owner/repo), used instead of GITHUB_REPOSITORY env (typical on a server agent)."""
-    use_gh_cli: bool = False
-    """If True, push to origin and use `gh pr create` (requires `gh` on PATH)."""
+    use_gh_cli: bool = True
+    """Use local `git push origin` + `gh pr create` (requires `gh` on PATH with `gh auth login`).
+    Set to False only when running in CI/CD with GH_TOKEN / GITHUB_TOKEN and no `gh` binary."""
     remote_name: str = "origin"
     """Remote for fetch/pull before branching."""
     sync_before_task: bool = False

@@ -176,9 +176,10 @@ def gh_set_pull_draft(
 
 
 def git_push_origin(repo_root: Path, branch: str) -> None:
-    """Push branch to `origin` (use after `gh auth setup-git` or SSH remote)."""
+    """Push branch to `origin` using --force-with-lease so agent re-runs can
+    update an existing agent branch (use after `gh auth setup-git` or SSH remote)."""
     proc = subprocess.run(
-        ["git", "-C", str(repo_root), "push", "-u", "origin", branch],
+        ["git", "-C", str(repo_root), "push", "--force-with-lease", "-u", "origin", branch],
         capture_output=True,
         text=True,
         timeout=300,

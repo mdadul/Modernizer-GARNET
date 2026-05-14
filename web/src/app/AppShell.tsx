@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { LayoutGrid, Loader2, Menu, Server, Trash2 } from 'lucide-react'
+import { LayoutGrid, Loader2, PanelLeft, Server, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -29,23 +29,25 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { AnalysisTab } from '@/features/analysis/AnalysisTab'
-import { useAnalysisStream } from '@/features/analysis/useAnalysisStream'
 import { AgentTab } from '@/features/agent/AgentTab'
 import { BoardTab } from '@/features/board/BoardTab'
 import { OverviewTab } from '@/features/overview/OverviewTab'
 import { PatternEditor } from '@/features/patterns/PatternEditor'
 import { AddRepoSheet } from '@/features/repos/AddRepoSheet'
 import { ReposSidebar } from '@/features/repos/ReposSidebar'
+import { TerminalFab } from '@/features/terminal/TerminalFab'
+import { TerminalSheet } from '@/features/terminal/TerminalSheet'
+import { useTerminalStream } from '@/features/terminal/useTerminalStream'
 import { type DashboardTab, normalizeDashboardTab } from '@/lib/dashboard-url'
 
 export function AppShell() {
   const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [runKey, setRunKey] = useState(0)
-  const [streamDryRun, setStreamDryRun] = useState(true)
+  // Start open on desktop, closed on mobile (drawer starts hidden)
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1024)
+  const [terminalOpen, setTerminalOpen] = useState(false)
+  const { lines: terminalLines, activeJobs, hasRunning, connectionState, clearLines } = useTerminalStream(true)
 
   const repoParam = searchParams.get('repo')
   const tab = normalizeDashboardTab(searchParams.get('tab'))
@@ -166,18 +168,6 @@ export function AppShell() {
     },
   })
 
-  const runStream = () => {
-    if (!resolvedRepoId) return
-    setRunKey((k) => k + 1)
-  }
-
-  const { lines: streamLines, busy: streamBusy } = useAnalysisStream({
-    activeRepoId: resolvedRepoId,
-    runKey,
-    streamDryRun,
-    qc,
-  })
-
   const health = useQuery({
     queryKey: ['health'],
     queryFn: () => fetchJsonParsed('/api/health', HealthResponseSchema),
@@ -217,7 +207,7 @@ export function AppShell() {
           }
         />
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
           {/* Top header */}
           <header className="flex items-center justify-between gap-3 border-b border-[#E4E8F0] bg-white px-4 py-3.5 sm:px-6">
             <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -225,11 +215,11 @@ export function AppShell() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="shrink-0 text-[#8A93B0] hover:text-[#1A2332] lg:hidden"
-                aria-label="Open repositories menu"
-                onClick={() => setSidebarOpen(true)}
+                className="shrink-0 text-[#8A93B0] hover:text-[#1A2332]"
+                aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+                onClick={() => setSidebarOpen((o) => !o)}
               >
-                <Menu className="h-5 w-5" />
+                <PanelLeft className="h-5 w-5" />
               </Button>
               <div className="min-w-0">
                 <h1 className="text-lg font-semibold tracking-tight text-[#1A2332]">
@@ -308,7 +298,7 @@ export function AppShell() {
                 : 'Select or add a repository to get started.'}
             </div>
           ) : (
-            <div className="flex-1 overflow-auto">
+            <div className="flex-1 overflow-x-hidden overflow-y-auto">
               <Tabs
                 value={tab}
                 onValueChange={(v) => setTabInUrl(normalizeDashboardTab(v))}
@@ -320,7 +310,6 @@ export function AppShell() {
                     <TabsTrigger value="overview">Overview</TabsTrigger>
                     <TabsTrigger value="patterns">Patterns</TabsTrigger>
                     <TabsTrigger value="agent">Agent</TabsTrigger>
-                    <TabsTrigger value="analysis">Analysis</TabsTrigger>
                     <TabsTrigger value="board">
                       <LayoutGrid className="h-3.5 w-3.5" />
                       Board
@@ -328,65 +317,67 @@ export function AppShell() {
                   </TabsList>
                 </div>
 
-                {/* Tab content */}
-                <div className="p-4 sm:p-6">
-                  <TabsContent value="overview">
-                    <OverviewTab
-                      selected={selected}
-                      onTabChange={(t) => setTabInUrl(normalizeDashboardTab(t))}
-                    />
-                  </TabsContent>
+                {/* Tab content — each tab owns its padding; board is flush */}
+                <TabsContent value="overview" className="p-4 sm:p-6">
+                  <OverviewTab
+                    selected={selected}
+                    onTabChange={(t) => setTabInUrl(normalizeDashboardTab(t))}
+                  />
+                </TabsContent>
 
-                  <TabsContent value="patterns">
-                    <PatternEditor
-                      key={`${selected.id}-${selected.updated_at}`}
-                      repo={selected}
-                      saving={patchRepo.isPending}
-                      saveError={patchRepo.error instanceof Error ? patchRepo.error : null}
-                      onSave={(guidance) =>
-                        patchRepo.mutate({
-                          id: selected.id,
-                          body: { analysis_guidance: guidance, pattern_intents: [] },
-                        })
-                      }
-                    />
-                  </TabsContent>
+                <TabsContent value="patterns" className="p-4 sm:p-6">
+                  <PatternEditor
+                    key={`${selected.id}-${selected.updated_at}`}
+                    repo={selected}
+                    saving={patchRepo.isPending}
+                    saveError={patchRepo.error instanceof Error ? patchRepo.error : null}
+                    onSave={(guidance) =>
+                      patchRepo.mutate({
+                        id: selected.id,
+                        body: { analysis_guidance: guidance, pattern_intents: [] },
+                      })
+                    }
+                  />
+                </TabsContent>
 
-                  <TabsContent value="agent">
-                    <AgentTab
-                      key={`${selected.id}-${selected.updated_at}`}
-                      repoId={selected.id}
-                      selected={selected}
-                    />
-                  </TabsContent>
+                <TabsContent value="agent" className="p-4 sm:p-6">
+                  <AgentTab
+                    key={`${selected.id}-${selected.updated_at}`}
+                    repoId={selected.id}
+                    selected={selected}
+                  />
+                </TabsContent>
 
-                  <TabsContent value="board">
-                    <BoardTab
-                      repoId={selected.id}
-                      board={boardQuery.data}
-                      isLoading={boardQuery.isPending}
-                      isError={boardQuery.isError}
-                      errorMessage={
-                        boardQuery.error instanceof Error ? boardQuery.error.message : null
-                      }
-                    />
-                  </TabsContent>
-
-                  <TabsContent value="analysis">
-                    <AnalysisTab
-                      streamDryRun={streamDryRun}
-                      onStreamDryRunChange={setStreamDryRun}
-                      onRun={runStream}
-                      streamBusy={streamBusy}
-                      streamLines={streamLines}
-                    />
-                  </TabsContent>
-                </div>
+                {/* Board tab — full-bleed, board's own header handles padding */}
+                <TabsContent value="board" className="mt-0">
+                  <BoardTab
+                    repoId={selected.id}
+                    board={boardQuery.data}
+                    isLoading={boardQuery.isPending}
+                    isError={boardQuery.isError}
+                    errorMessage={
+                      boardQuery.error instanceof Error ? boardQuery.error.message : null
+                    }
+                  />
+                </TabsContent>
               </Tabs>
             </div>
           )}
         </main>
       </div>
+      <TerminalFab
+        open={terminalOpen}
+        onToggle={() => setTerminalOpen((o) => !o)}
+        hasRunning={hasRunning}
+      />
+      <TerminalSheet
+        open={terminalOpen}
+        onClose={() => setTerminalOpen(false)}
+        lines={terminalLines}
+        activeJobs={activeJobs}
+        connectionState={connectionState}
+        onClear={clearLines}
+      />
     </>
   )
 }

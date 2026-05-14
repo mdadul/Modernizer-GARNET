@@ -26,7 +26,7 @@ from legacy_modernizer.graphs.subagents.modernization_context import (
 )
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.guardrails import GuardrailError, assert_write_path_allowed
-from legacy_modernizer.tools.agent_tools import ENGINEER_TOOL_SCHEMAS, execute_run_linter
+from legacy_modernizer.tools.agent_tools import execute_run_linter, make_engineer_tools
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +180,9 @@ def sanitize_engineer_file_changes(
             continue
         if not isinstance(content, str):
             content = str(content)
+        if not content.strip():
+            warnings.append(f"empty_content:{rel}")
+            continue
         if len(content.encode("utf-8")) > max_bytes:
             warnings.append(f"too_large:{rel}")
             continue
@@ -220,14 +223,17 @@ def _collect_linter_feedback(
         return ""
 
     feedback_parts: list[str] = []
-    for ch in file_changes[:4]:  # cap at 4 files to limit time
+    for ch in file_changes:
         rel = ch.get("path", "")
         if not rel:
             continue
         cmd = tmpl.replace("{path}", rel)
-        result = execute_run_linter({"command": cmd, "timeout_sec": 20}, repo_root, profile)
+        result = execute_run_linter(cmd, 20, repo_root, profile)
         if result and "OK" not in result[:20]:
             feedback_parts.append(f"{rel}: {result[:600]}")
+        if len("\n".join(feedback_parts)) > 3000:
+            feedback_parts.append("… (lint output truncated)")
+            break
 
     return "\n".join(feedback_parts)
 
@@ -290,7 +296,7 @@ File context:
     use_tools = profile.subagents.enabled
     if use_tools:
         data = invoke_llm_json_with_tools(
-            profile, user, repo_root, ENGINEER_TOOL_SCHEMAS, system_prompt=system
+            profile, user, make_engineer_tools(repo_root, profile), system_prompt=system
         )
     else:
         data = invoke_llm_json(profile, user, system_prompt=system)
@@ -437,6 +443,7 @@ def run_engineer(
         finding_rel=finding.file_path,
         enforce_architect_paths=True,
     )
+    scope_relaxed = False
     if (
         not changes
         and raw_before
@@ -444,7 +451,10 @@ def run_engineer(
         and profile.subagents.enabled
         and [f for f in arch_files if isinstance(f, str) and f.strip()]
     ):
-        logger.warning("engineer: relaxing architect path filter after empty sanitize")
+        logger.error(
+            "engineer: architect path filter returned empty — relaxing scope. "
+            "Changes may fall outside the planned files_to_touch; human review required."
+        )
         changes, warns2 = sanitize_engineer_file_changes(
             merged_changes,
             profile,
@@ -454,11 +464,17 @@ def run_engineer(
             enforce_architect_paths=False,
         )
         warns = warns + warns2 + ["relaxed_architect_path_filter"]
+        scope_relaxed = True
 
     summary = (summary or "").strip() or ""
     if warns:
         tail = "; ".join(warns[:12])
         extra = f"\n[sanitize] {tail}" if summary else f"[sanitize] {tail}"
         summary = (summary + extra)[:8000]
-    logger.info("engineer subagent: file_changes=%s warnings=%s", len(changes), len(warns))
-    return {"file_changes": changes, "refactor_summary": summary}
+    logger.info(
+        "engineer subagent: file_changes=%s warnings=%s scope_relaxed=%s",
+        len(changes),
+        len(warns),
+        scope_relaxed,
+    )
+    return {"file_changes": changes, "refactor_summary": summary, "scope_relaxed": scope_relaxed}

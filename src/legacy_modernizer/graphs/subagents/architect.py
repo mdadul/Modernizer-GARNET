@@ -17,7 +17,7 @@ from legacy_modernizer.graphs.subagents.context import read_surrounding_context
 from legacy_modernizer.graphs.subagents.modernization_context import build_modernization_context
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.impact import ImpactResult
-from legacy_modernizer.tools.agent_tools import ANALYSIS_TOOL_SCHEMAS
+from legacy_modernizer.tools.agent_tools import make_analysis_tools
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,7 @@ def run_architect(
     *,
     dry_run: bool,
     planner_payload: dict[str, Any] | None = None,
+    analyst_go: bool = True,
 ) -> dict[str, Any]:
     if not profile.subagents.enabled:
         return {"refactoring_plan": "", "architect_payload": {}}
@@ -93,10 +94,10 @@ def run_architect(
             },
         }
 
-    # Hard-stop: skip architect entirely when analyst vetoed the task
-    analyst_rec = str(analyst_report.get("go_recommendation", "go")).strip().lower()
-    if analyst_rec in ("no_go", "nogo", "reject", "stop"):
-        logger.info("architect subagent: skipping — analyst_go=no_go")
+    # Hard-stop: skip architect entirely when analyst vetoed the task.
+    # Use the pre-resolved boolean from the worker rather than re-parsing the report string.
+    if not analyst_go:
+        logger.info("architect subagent: skipping — analyst_go=False")
         return {
             "refactoring_plan": "",
             "architect_payload": {
@@ -168,7 +169,7 @@ Initial file context (may be partial):
     use_tools = profile.subagents.enabled
     if use_tools:
         data = invoke_llm_json_with_tools(
-            profile, user, repo_root, ANALYSIS_TOOL_SCHEMAS, system_prompt=SYSTEM
+            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
         )
     else:
         data = invoke_llm_json(profile, user, system_prompt=SYSTEM)

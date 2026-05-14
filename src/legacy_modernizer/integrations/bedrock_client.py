@@ -9,6 +9,7 @@ from typing import Any
 from botocore.config import Config
 from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.tools import BaseTool
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,7 @@ class BedrockClient:
         self._chat: ChatBedrockConverse | None = None
 
     def _build_chat(
-        self, *, tools: list[dict[str, Any]] | None = None
+        self, *, tools: list[BaseTool] | None = None
     ) -> ChatBedrockConverse:
         cfg = Config(
             read_timeout=self.read_timeout_sec,
@@ -137,7 +138,7 @@ class BedrockClient:
     def invoke_with_tools(
         self,
         user_prompt: str,
-        tools: list[dict[str, Any]],
+        tools: list[BaseTool],
         tool_executor: Any,  # callable(tool_name: str, tool_input: dict) -> str
         max_rounds: int = 12,
         max_attempts: int = 3,

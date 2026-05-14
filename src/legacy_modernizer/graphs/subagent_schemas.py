@@ -86,12 +86,10 @@ def parse_engineer_output(data: dict[str, Any]) -> EngineerOutputPayload:
     rows: list[dict[str, Any]] = []
     for item in fc:
         if isinstance(item, dict) and isinstance(item.get("path"), str):
-            rows.append(
-                {
-                    "path": item["path"],
-                    "content": item.get("content") if isinstance(item.get("content"), str) else "",
-                }
-            )
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip():
+                continue
+            rows.append({"path": item["path"], "content": content})
     return EngineerOutputPayload.model_validate(
         {"file_changes": rows, "summary": data.get("summary", "")}
     )

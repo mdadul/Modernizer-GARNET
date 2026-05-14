@@ -42,11 +42,11 @@ const JOURNEY_STEPS: JourneyStep[] = [
   },
   {
     id: 'analyze',
-    label: 'Run live analysis',
-    desc: 'Stream discovery to find legacy findings in your codebase.',
+    label: 'Run discovery',
+    desc: 'Use the Agent tab → "Discover only" to scan the codebase and populate the backlog.',
     done: (r) => Boolean(r.backlog_path),
-    action: 'Go to Analysis',
-    actionTab: 'analysis',
+    action: 'Go to Agent',
+    actionTab: 'agent',
   },
   {
     id: 'agent',

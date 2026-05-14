@@ -73,7 +73,7 @@ export function PatternEditor({
               {'Patterns & modernization targets'}
             </CardTitle>
             <CardDescription className="text-[#6B7490]">
-              One long field for any repo or stack. This text is streamed into live analysis so
+              One long field for any repo or stack.               This text is used by discover and worker agents so
               operators and agents share the same priorities (alongside YAML regex rules in the
               profile).
             </CardDescription>
