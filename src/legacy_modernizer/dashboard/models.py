@@ -77,6 +77,54 @@ class StoredRepo(BaseModel):
         default=None,
         description="ISO timestamp of the last autonomous or dashboard agent cycle completion.",
     )
+    agent_last_failed_at: str | None = Field(
+        default=None,
+        description=(
+            "ISO timestamp of the last failed agent job; autonomous scheduler "
+            "applies a short cooldown before retrying."
+        ),
+    )
+    # --- Macro orchestration quotas (UTC day / ISO week buckets) ---
+    agent_quota_day_utc: str | None = Field(
+        default=None,
+        description="UTC calendar date (YYYY-MM-DD) for daily counters.",
+    )
+    agent_quota_week_iso: str | None = Field(
+        default=None,
+        description="ISO week label (e.g. 2026-W20) for weekly discover counter.",
+    )
+    agent_quota_discover_day: int = Field(default=0, ge=0)
+    agent_quota_discover_week: int = Field(default=0, ge=0)
+    agent_quota_worker_tasks_day: int = Field(default=0, ge=0)
+    agent_quota_pr_review_day: int = Field(
+        default=0,
+        ge=0,
+        description="PR review sweep completions counted for the UTC day bucket.",
+    )
+    agent_orchestration_max_discover_per_day: int | None = Field(
+        default=None,
+        ge=0,
+        description="Override profile orchestration limit; None = use profile YAML.",
+    )
+    agent_orchestration_max_discover_per_week: int | None = Field(
+        default=None,
+        ge=0,
+        description="Override profile weekly discover cap.",
+    )
+    agent_orchestration_max_worker_tasks_per_day: int | None = Field(
+        default=None,
+        ge=0,
+        description="Override profile worker tasks/day cap.",
+    )
+    agent_orchestration_max_pr_review_cycles_per_day: int | None = Field(
+        default=None,
+        ge=0,
+        description="Override profile PR review cycles/day cap.",
+    )
+    agent_webhook_last_at: str | None = Field(
+        default=None,
+        description="ISO timestamp of last accepted GitHub webhook (ops signal).",
+    )
     created_at: str = Field(default_factory=_iso_now)
     updated_at: str = Field(default_factory=_iso_now)
 
@@ -107,12 +155,37 @@ class StoredRepoPatch(BaseModel):
     agent_autonomous_enabled: bool | None = None
     agent_interval_seconds: int | None = None
     agent_last_cycle_at: str | None = None
+    agent_last_failed_at: str | None = None
+    agent_quota_day_utc: str | None = None
+    agent_quota_week_iso: str | None = None
+    agent_quota_discover_day: int | None = None
+    agent_quota_discover_week: int | None = None
+    agent_quota_worker_tasks_day: int | None = None
+    agent_quota_pr_review_day: int | None = None
+    agent_orchestration_max_discover_per_day: int | None = None
+    agent_orchestration_max_discover_per_week: int | None = None
+    agent_orchestration_max_worker_tasks_per_day: int | None = None
+    agent_orchestration_max_pr_review_cycles_per_day: int | None = None
+    agent_webhook_last_at: str | None = None
+
+
+class RecoverStaleBody(BaseModel):
+    """POST /api/dashboard/repos/{id}/recover-stale — re-queue stale in_progress tasks."""
+
+    older_than_minutes: int = Field(default=90, ge=1, le=10_080)
 
 
 class AgentJobStartBody(BaseModel):
     """POST /api/dashboard/repos/{id}/agent-jobs"""
 
-    kind: Literal["first_start", "run_cycle", "discover", "worker", "governance"] = "first_start"
+    kind: Literal[
+        "first_start",
+        "run_cycle",
+        "discover",
+        "worker",
+        "governance",
+        "pr_review",
+    ] = "first_start"
     dry_run: bool = False
     skip_governance: bool = Field(
         default=False,
@@ -123,6 +196,11 @@ class AgentJobStartBody(BaseModel):
     skip_discover: bool = Field(
         default=False,
         description="If true with run_cycle, only run worker.",
+    )
+    pr_number: int | None = Field(
+        default=None,
+        ge=1,
+        description="For pr_review: explicit PR number; if unset, latest backlog pr_url is used.",
     )
 
 

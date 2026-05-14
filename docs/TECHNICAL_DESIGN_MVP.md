@@ -1,22 +1,29 @@
 # Technical Design Document — Legacy Modernizer (MVP)
 
 **Status:** Draft  
-**Last updated:** 2026-05-13  
-**Related:** [docs/deployment.md](deployment.md), [docs/prd.md](prd.md) (to be added), `specs/` engineering requirements (to be added)
+**Last updated:** 2026-05-14  
+**Related:** [docs/deployment.md](deployment.md), [docs/platform-overview.md](platform-overview.md), [docs/prd.md](prd.md) (to be added), `specs/` engineering requirements (to be added)
 
 ### Document map
 
 | Section | Contents |
 |---------|----------|
-| [§4](#4-system-and-service-architecture) | Diagrams: system context, deployment (Mode A), components, worker state machine, discover + worker sequences |
-| [§8](#8-data-model-persistence-and-future-db) | Default **file/git** backlog; **optional SQLite**; entity model; when to use Postgres |
+| [§4](#4-system-and-service-architecture) | Diagrams: system context, **server-hosted deployment**, components (**FastAPI** primary), worker state machine, discover + worker + agent job sequences, **macro orchestration** (quotas, autonomous job selection) |
+| [§5.2](#52-api-commands-and-queries) | Legacy synchronous REST (`/api/...`); **dashboard** agent jobs + **recover-stale** (`/api/dashboard/...`); **`POST /api/github/webhook`** (signed); packaged `modernizer-run-web-job` |
+| [§8](#8-data-model-persistence-and-future-db) | Default **file/git** backlog; **optional SQLite**; **dashboard repo catalog** (`web_repos.json`) including **quota counters**; entity model; when to use Postgres |
 | [§11.1](#111-architectural-decision-records-adr-summary) | ADR summary table |
 
 This document describes the **MVP technical design** for an AI agent that **transforms legacy code toward modern patterns** on a real repository, opening **human-reviewed PRs**. It is the canonical TDR for this repository.
 
+**Operator control plane (implemented):** The product runs on **any machine or VM with filesystem access** to the target checkout: start **`modernize-web`** (`src/legacy_modernizer/web_server.py`, FastAPI) and the Vite SPA (`web/`). Operators **do not** need a GitHub Actions–based bootstrap—add or import a repo in the dashboard, run **preflight**, start **Agent** jobs (`POST /api/dashboard/repos/{repo_id}/agent-jobs`), and optionally turn on **autonomous** scheduling. **Macro orchestration** (`src/legacy_modernizer/dashboard/services/orchestration.py`) enforces optional **per-UTC-day / per-ISO-week quotas** (limits in `RepoProfile.orchestration` or dashboard overrides on each `StoredRepo`); the **autonomous scheduler** calls `decide_autonomous_job` so each tick may run **worker-only** (`run_cycle` with `skip_discover`) when the backlog has queued work, otherwise **discover**, within quotas. **PR review sweeps** (`kind: pr_review`) list inline GitHub review comments and post threaded replies (`src/legacy_modernizer/services/pr_review_sweep.py`); optional **`POST /api/github/webhook`** (HMAC-signed, `MODERNIZER_GITHUB_WEBHOOK_SECRET`) can enqueue `pr_review` when review events arrive. The server’s **agent jobs** stream progress over SSE. Re-queue stuck backlog claims with **`POST /api/dashboard/repos/{repo_id}/recover-stale`**. Repo metadata and agent settings live in **`MODERNIZER_WEB_DATA`** (default `.modernizer/web_repos.json`). Legacy synchronous `POST /api/discover`, `/api/worker`, `/api/run-cycle`, `/api/governance` remain for curl and thin automation. **GitHub Actions** is **optional** only—see [docs/deployment.md](deployment.md) and [docs/snippets/gha-trigger-agent-job.yml](snippets/gha-trigger-agent-job.yml). See [docs/platform-overview.md](platform-overview.md) for flows and examples.
+
 ### Agent roles and JSON contracts
 
-Worker LangGraph: `src/legacy_modernizer/graphs/worker.py`. **Think / orient** context is built in `graphs/subagents/modernization_context.py`. **Analyst / Architect / Engineer** live under `graphs/subagents/` with Bedrock JSON validated by Pydantic in `graphs/subagent_schemas.py` and an optional repair pass in `graphs/llm_utils.maybe_repair_llm_json`. Intake uses `graphs/discovery.py`.
+**Macro agents (dashboard / scheduler):** **Discover** (`kind: discover`), **Worker** (`kind: worker` or `run_cycle` with `skip_discover`), **Run cycle** (`kind: run_cycle`), **Governance** (`kind: governance`), **PR review** (`kind: pr_review`, optional `pr_number`). These map to Python entrypoints in `dashboard/services/agent_jobs.py` and optional `autonomous_scheduler.py`.
+
+**Micro subagents (inside worker LangGraph):** **Planner → Analyst → Architect → Engineer** in `src/legacy_modernizer/graphs/worker.py`. **Think / orient** context (including repo-local **skills / AGENTS.md / Cursor rules**) is built in `graphs/subagents/modernization_context.py` via `format_repo_operator_context_section`. Bedrock JSON is validated in `graphs/subagent_schemas.py` with optional repair in `graphs/llm_utils.maybe_repair_llm_json`. Intake uses `graphs/discovery.py`.
+
+After **`validate`**, **`policies.on_validation_failure`** drives GitHub side-effects (`comment_pr`, `draft_pr`, or `noop`) in `worker.py` (`_validation_policy_node`).
 
 ---
 
@@ -40,11 +47,11 @@ Build an **AI modernization agent** (Python, LangGraph, AWS Bedrock) that **tran
 
 ### Definition of success
 
-First **mergeable** agent PR on the real monolith for a **narrow** pattern set; discover job stable on schedule; worker does not double-pick tasks; zero auto-merge; documented operator path from dispatch to PR.
+First **mergeable** agent PR on the real monolith for a **narrow** pattern set; discover + worker cycles reliable from the **server** (manual Agent runs and/or autonomous scheduler); worker does not double-pick tasks; zero auto-merge; documented operator path from **dashboard or HTTP** to PR.
 
 ### In scope (MVP)
 
-Mode A deployment (workflows in target repo); PHP-centric scanner/contracts; regex + profile patterns; `php -l` + rescan + optional PHPUnit recipe; backlog on state branch or equivalent (JSON **or optional SQLite** file); `tasks_per_invocation: 1`.
+**Server-hosted control plane** (`modernize-web` + SPA + agent jobs + optional autonomous loop) on a host that can read/write `repo_root`, profile YAML, and backlog paths; PHP-centric scanner/contracts; regex + profile patterns; `php -l` + rescan + optional PHPUnit recipe; backlog on state branch or equivalent (JSON **or optional SQLite** file); `tasks_per_invocation: 1`. **Optional:** GitHub Actions workflows in the target repo that invoke the same graphs (see [docs/deployment.md](deployment.md)).
 
 ### Out of scope (MVP)
 
@@ -52,8 +59,8 @@ Auto-merge; Kafka/event bus; full AST for all languages; universal “any repo�
 
 ### Assumptions and dependencies
 
-- Org allows `GITHUB_TOKEN` or PAT to create branches and PRs from workflows.
-- Bedrock model access and region approved for code snippets sent from CI.
+- Server (or operator machine) can authenticate to GitHub for **push + PR** (`gh` + `GH_TOKEN`, or PAT as configured in profile)—not limited to `GITHUB_TOKEN` inside Actions.
+- Bedrock model access and region approved for code snippets sent from the agent host.
 - Target repo `CONTRIBUTING` / reference paths exist where profile points.
 - Engineers available for PR review within agreed pilot window.
 
@@ -67,7 +74,7 @@ Auto-merge; Kafka/event bus; full AST for all languages; universal “any repo�
 |------|----------------|
 | **Accountable** | Eng lead / owner of modernization initiative |
 | **Responsible** | Team implementing `legacy-modernizer` and maintaining profile |
-| **Consulted** | Security (LLM data policy), SRE (GHA secrets, concurrency), monolith owners |
+| **Consulted** | Security (LLM data policy), SRE (server secrets, network, concurrency), monolith owners |
 | **Informed** | Broader engineering (agent PRs appear with clear labels) |
 
 ### Definitions
@@ -80,7 +87,7 @@ Auto-merge; Kafka/event bus; full AST for all languages; universal “any repo�
 ### Personas
 
 - **Primary engineer reviewer:** Wants small diffs, clear PR body (impact + risk), CI green.
-- **Operator:** Runs or schedules GHA, reads logs/artifacts, handles stuck backlog.
+- **Operator:** Runs **`modernize-web`**, uses the dashboard (or `modernizer-run-web-job` / curl), reads job streams and server logs, handles stuck backlog; may optionally mirror schedules in CI.
 - **Security:** Cares what leaves repo to Bedrock and branch protection on `main`.
 
 ---
@@ -98,18 +105,21 @@ Auto-merge; Kafka/event bus; full AST for all languages; universal “any repo�
 | **F5** | Refactor: produce `FileChange` list; optional schema validation of LLM JSON before write. |
 | **F6** | GitHub: create branch, commit, push, open PR with templated body; optional Linear issue link. |
 | **F7** | Validation: run profile recipe steps (syntax, rescan patterns, optional PHPUnit/static). |
-| **F8** | Policies: `on_validation_failure` behavior; `tasks_per_invocation`; dry-run mode. |
+| **F8** | Policies: `on_validation_failure` behavior (`comment_pr` posts an issue comment, `draft_pr` forces draft, `noop` skips); `tasks_per_invocation`; dry-run mode. |
+| **F9** | Macro quotas: optional caps per UTC day / ISO week on discover, worker tasks, and PR review sweeps; counters on each dashboard `StoredRepo`. |
+| **F10** | `pr_review` agent job + optional `POST /api/github/webhook` to enqueue sweeps from GitHub review events. |
+| **F11** | Autonomous scheduler calls `decide_autonomous_job` (prefers worker when backlog has queued tasks, else discover, within quotas). |
 
 **Edge cases:** empty backlog; all tasks `blocked`; PR already exists for same finding; Bedrock timeout; partial validation failure; profile missing reference file.
 
 ### 3.2 Non-functional
 
-- **Performance:** Discover bounded by repo size and max findings per run; worker single-task keeps Bedrock spend predictable. Targets: discover under a configurable budget (e.g. 20 min GHA); worker under 30 min default (profile-tunable timeouts).
+- **Performance:** Discover bounded by repo size and max findings per run; worker single-task keeps Bedrock spend predictable. Targets: discover and worker each under a configurable wall-clock budget (profile-tunable timeouts); size jobs for the host’s CPU/RAM.
 - **Reliability:** Stateless workers except backlog store; retries with backoff on GitHub/Bedrock 429/5xx; idempotent PR creation keyed by task id + branch naming.
-- **Security:** Secrets in GHA only; path allowlists before LLM; no merge without human; audit log of runs; compliance doc for data to Bedrock.
+- **Security:** Secrets on the **agent host** (env, secret manager, or CI inject only if you use Actions); path allowlists before LLM; no merge without human; audit log of runs; compliance doc for data to Bedrock.
 - **Data integrity:** Backlog updates atomic (lock or optimistic concurrency); branch created from known base SHA.
-- **Operability:** `docs/deployment.md`, `workflow_dispatch` inputs, artifacts for logs/junit; optional FastAPI `/health` if containerized. **Web dashboard (`web/`):** the Vite dev server proxies `/api` to `modernize-web` (see `vite.config.ts`). Operators can share dashboard context with `?repo=` and `?tab=` (`overview` \| `patterns` \| `analysis` \| `board`); Sonner toasts report mutation outcomes; a React error boundary catches client faults. Details: `web/README.md`.
-- **Usability:** Clear CLI help; PR labels (`automated`, pattern id); operator runbook.
+- **Operability:** [docs/deployment-server.md](deployment-server.md) for a single-server layout; [docs/deployment.md](deployment.md) **only if** you add GitHub Actions; **`GET /api/health`** on `modernize-web` (workspace + catalog path). **Web dashboard (`web/`):** Vite proxies `/api` to `modernize-web` (`vite.config.ts`). URL params `?repo=` and `?tab=` include `overview` \| `patterns` \| `analysis` \| `board` \| **`agent`**; Sonner toasts; React error boundary. Details: `web/README.md`.
+- **Usability:** Clear dashboard flows; PR labels (`automated`, pattern id); operator runbook.
 
 ---
 
@@ -128,7 +138,7 @@ flowchart LR
     op[Operator]
   end
   subgraph product [LegacyModernizer]
-    cli[CLI_or_CI_job]
+    web[modernize-web_FastAPI_SPA]
   end
   subgraph external [External_systems]
     gh[GitHub_API_and_repo]
@@ -137,48 +147,57 @@ flowchart LR
     docker[Docker_host_optional]
   end
   eng --> gh
-  op --> cli
-  cli --> gh
-  cli --> aws
-  cli --> lin
-  cli --> docker
+  op --> web
+  web --> gh
+  web --> aws
+  web --> lin
+  web --> docker
 ```
 
-#### 4.0.2 Deployment — Mode A (recommended MVP)
+Automation uses **`modernizer-run-web-job`**, **`curl`**, or GitHub Actions against the same HTTP API—there is no separate Typer CLI shipped with the package (removed v0.2.0).
 
-Agent workflows run **inside the target monolith repository**; checkout root is `REPO_ROOT`. Backlog state is stored **outside default branch** (dedicated state branch or artifacts—see [§8](#8-data-model-persistence-and-future-db)).
+#### 4.0.2 Deployment — server-hosted agent (recommended MVP)
+
+The agent runs on **a server (or sturdy workstation)** with `REPO_ROOT` on disk: **`modernize-web`** serves the API + optional built UI, starts the **autonomous scheduler**, and executes **agent jobs** (discover / worker / `run_cycle`) in-process. Backlog state stays **outside default branch** where the profile points (state branch, paths under the clone, or artifacts—see [§8](#8-data-model-persistence-and-future-db)). **GitHub Actions is optional:** some teams duplicate the same discover/worker steps in CI for audit or change-control—see [docs/deployment.md](deployment.md); it is **not** the default architecture.
 
 ```mermaid
 flowchart TB
-  subgraph gha [GitHub_Actions]
-    jobD[job_discover]
-    jobW[job_worker]
-  end
-  subgraph runner [ubuntu_runner]
-    checkout[checkout_monolith_main]
-    py[Python_app_legacy_modernize]
-    gitW[git_push_branch_PR]
+  subgraph host [Agent_host]
+    mw[modernize-web_FastAPI]
+    sched[autonomous_scheduler]
+    py[Python_graphs_services]
+    checkout[git_clone_or_workspace]
   end
   subgraph persist [Persistence_outside_main]
-    stateBranch[state_branch_or_artifacts]
+    stateBranch[state_branch_or_paths]
   end
   subgraph cloud [Cloud]
     bedrock[AWS_Bedrock]
-    ghapi[GitHub_REST]
+    ghapi[GitHub_REST_or_gh_CLI]
   end
-  jobD --> checkout --> py --> stateBranch
-  jobW --> checkout --> py --> gitW --> ghapi
+  mw --> py
+  sched --> mw
+  checkout --> py
+  py --> stateBranch
   py --> bedrock
-  gitW --> stateBranch
+  py --> ghapi
 ```
+
+**Optional CI:** A scheduled GitHub Action can **`curl`** / **`modernizer-run-web-job`** against **`modernize-web`**, or call synchronous **`POST /api/*`** with paths in JSON after `pip install -e .` on the runner.
 
 #### 4.0.3 Internal components (C4 Level 3 — logical)
 
 ```mermaid
 flowchart TB
-  subgraph entry [Entrypoints]
-    cli[app_cli]
-    api[app_main_optional_FastAPI]
+  subgraph entry [Primary_entry]
+    api[web_server_FastAPI]
+  end
+  subgraph dashmod [Dashboard_modules]
+    droutes[dashboard_routes]
+    ajobs[agent_jobs_threaded]
+    pre[agent_preflight]
+    astore[RepoStore_web_repos_json]
+    auto[autonomous_scheduler]
   end
   subgraph graphs [LangGraph]
     disc[graph_discovery]
@@ -198,14 +217,20 @@ flowchart TB
     ghp[github_pr]
     lin2[linear_optional]
   end
-  cli --> disc
-  cli --> work
   disc --> scan --> pri --> bs
   work --> bs --> imp --> con --> val
   work --> bed
   work --> ghp
   work --> lin2
-  api --> cli
+  api --> droutes
+  droutes --> ajobs
+  droutes --> pre
+  droutes --> astore
+  auto --> ajobs
+  ajobs --> disc
+  ajobs --> work
+  api --> disc
+  api --> work
 ```
 
 #### 4.0.4 Worker pipeline (state machine)
@@ -231,38 +256,42 @@ stateDiagram-v2
 
 #### 4.0.5 Discover job — sequence (simplified)
 
+Server-hosted path: an **agent job** or sync API call runs the discovery graph on `REPO_ROOT` (same steps whether triggered from the **Agent** tab or `POST /api/discover`).
+
 ```mermaid
 sequenceDiagram
-  participant GHA as GitHub_Actions
-  participant CLI as legacy_modernize_CLI
+  participant Op as Operator_or_scheduler
+  participant API as modernize-web_FastAPI
+  participant LG as graph_discovery
   participant Scan as scanner
   participant Pri as prioritizer
   participant BS as backlog_store
   participant GH as Git_git_or_API
-  GHA->>CLI: discover
-  CLI->>Scan: scan_repo
-  Scan-->>CLI: findings
-  CLI->>Pri: rank_dedupe
-  Pri-->>CLI: backlog_json
-  CLI->>BS: persist
-  BS->>GH: push_state_branch_or_artifact
+  Op->>API: agent_job_discover_or_POST_api_discover
+  API->>LG: run_discover
+  LG->>Scan: scan_repo
+  Scan-->>LG: findings
+  LG->>Pri: rank_dedupe
+  Pri-->>LG: backlog_json
+  LG->>BS: persist
+  BS->>GH: push_state_branch_or_commit_paths
 ```
 
 #### 4.0.6 Worker job — sequence (GO path, simplified)
 
 ```mermaid
 sequenceDiagram
-  participant GHA as GitHub_Actions
-  participant CLI as legacy_modernize_CLI
+  participant Op as Operator_or_scheduler
+  participant API as modernize-web_FastAPI
   participant BS as backlog_store
   participant LG as LangGraph_worker
   participant LLM as Bedrock
   participant GIT as git_and_GitHub_API
   participant VAL as validation_runner
-  GHA->>CLI: worker
-  CLI->>BS: lock_and_pick_task
-  BS-->>CLI: BacklogTask
-  CLI->>LG: run_pipeline
+  Op->>API: agent_job_worker_or_POST_api_worker
+  API->>BS: lock_and_pick_task
+  BS-->>API: BacklogTask
+  API->>LG: run_worker
   LG->>LLM: analyze_plan_refactor_steps
   LLM-->>LG: structured_JSON
   LG->>GIT: branch_commit_push
@@ -272,28 +301,53 @@ sequenceDiagram
   LG->>BS: update_task_and_append_run
 ```
 
+#### 4.0.7 Dashboard agent job — sequence (simplified)
+
+SPA or curl starts an **async** job; the server runs the same discover/worker/governance functions in a **background thread** and streams JSON events over SSE.
+
+```mermaid
+sequenceDiagram
+  participant UI as Operator_SPA_or_curl
+  participant API as FastAPI_web_server
+  participant AJ as agent_jobs
+  participant LG as LangGraph_discover_worker
+  participant BS as backlog_store
+  UI->>API: POST_/api/dashboard/repos/repo_id/agent-jobs
+  API->>AJ: start_agent_job_thread
+  API-->>UI: job_id_poll_and_stream_URLs
+  UI->>API: GET_.../agent-jobs/job_id/stream_SSE
+  loop Until_done
+    AJ-->>UI: thought_summary_error_events
+  end
+  AJ->>LG: run_discover_run_worker_write_governance
+  LG->>BS: read_write_backlog_runs
+```
+
 ### 4.1 High-level architecture
 
 **Components**
 
-- **CLI / optional API** (`app/cli.py`, `app/main.py` health): entrypoints.
-- **LangGraph `discovery` graph:** scanner → prioritizer → backlog store.
-- **LangGraph `worker` graph:** pick task → plan → analyze → impact → failure_modes → code_plan → gate → refactor → pr_validate.
-- **Services:** `scanner`, `impact`, `contract`, `prioritizer`, `backlog_store`, `validation_runner`, `idempotency`.
+- **FastAPI app** (`src/legacy_modernizer/web_server.py`, `modernize-web`): mounts **`/api`** — synchronous **`/api/discover`**, **`/api/worker`**, **`/api/run-cycle`**, **`/api/governance`**, **`/api/registry`**, **`/api/health`** — plus **`/api/dashboard/...`** routers under `src/legacy_modernizer/dashboard/routes/` (repos CRUD, pattern-intent discovery helpers, **agent** preflight and jobs, **recover-stale**).
+- **Dashboard services:** `dashboard/services/agent_jobs.py` (threaded jobs, in-memory job registry + bounded event buffer, **≤2** concurrent jobs globally, **at most one** active job per `repo_id`), `dashboard/services/agent_preflight.py`, `dashboard/services/autonomous_scheduler.py` (daemon poll **45s**; starts `run_cycle` when `agent_autonomous_enabled` and interval elapsed and repo not busy). Repo list: `dashboard/store.py` → **`MODERNIZER_WEB_DATA/web_repos.json`** (default dir `.modernizer/`).
+- **LangGraph `discovery` graph** (`graphs/discovery.py`): scanner → prioritizer → backlog store.
+- **LangGraph `worker` graph** (`graphs/worker.py`): pick task → plan → analyze → impact → failure_modes → code_plan → gate → refactor → pr_validate.
+- **Services:** `scanner`, `impact`, `contract`, `prioritizer`, `backlog_store`, `validation_runner`, `idempotency` (package layout under `src/legacy_modernizer/services/` and related modules).
 - **Integrations:** `bedrock`, `github_pr`, `linear` (optional).
-- **Data:** profile YAML; processed backlog + runs; optional state branch only containing those files.
+- **Data:** profile YAML; processed backlog + runs; optional state branch; **dashboard catalog JSON** for operator-managed paths and agent settings.
 
 **External systems:** GitHub API, AWS Bedrock, Linear GraphQL (optional), Docker host (optional for PHPUnit).
 
 **Primary flows**
 
-1. Schedule/dispatch → checkout repo → `discover` → push/update backlog state.
-2. Dispatch `worker` → checkout → read backlog → pipeline → git push → PR → validation commands → update backlog/PR.
+1. **Dashboard / agent:** Operator registers repo → **Agent** tab or `POST .../agent-jobs` (`first_start` / `run_cycle` / `discover` / `worker` / `governance`) → server runs graphs in a background thread → poll or **SSE**; optional **autonomous** scheduler repeats `run_cycle` on `agent_interval_seconds`.
+2. **Discover:** Load profile → scan → prioritize → write backlog → persist (state branch / paths in profile).
+3. **Worker:** Read backlog → pick task → pipeline → git push → PR → validation → update backlog/PR.
+4. **Optional:** CI or scripts call **`modernizer-run-web-job`**, **`curl`**, or sync **`POST /api/*`** with explicit paths—no dashboard catalog required for the legacy REST surface.
 
 ### 4.2 Sequence and interaction flows
 
 **(A) Discover (success path)**  
-Operator/GHA → checkout → load profile → scan → prioritize → write backlog → (optional) upload artifact / push state branch.
+Operator or autonomous scheduler → `modernize-web` loads stored repo + profile → scan → prioritize → write backlog → persist per profile (state branch / paths).
 
 **(B) Worker GO path**  
 Pick task → mark `in_progress` → LLM/deterministic steps → gate GO → apply patches → commit → push → create PR → run validators → mark `done` / update PR body.
@@ -301,18 +355,22 @@ Pick task → mark `in_progress` → LLM/deterministic steps → gate GO → app
 **(C) Worker NO-GO path**  
 Gate fails → no branch or branch deleted → backlog `blocked` or `manual_only` → optional Linear “manual modernization” ticket.
 
-**Failures / retries:** Bedrock failure → retry N times then mark task error with `last_error`; GitHub push conflict → abort with log; validation fail → apply PR policy (draft/close/comment).
+**(D) Dashboard agent job**  
+`POST /api/dashboard/repos/{repo_id}/agent-jobs` with JSON body (`kind`, `dry_run`, `skip_governance`, `skip_discover` — see `AgentJobStartBody` in `dashboard/models.py`); discovery/worker use **stored** `agent_collection_month`, `agent_collection_week`, `agent_worker_target_week`, `agent_max_new_tasks` on the repo row. Governance uses `pattern_doc_paths` and `governance_output_path` when `kind` is `governance` or when `run_cycle` runs with `skip_governance: false` and an output path is set.
+
+**Failures / retries:** Bedrock failure → retry N times then mark task error with `last_error`; GitHub push conflict → abort with log; validation fail → apply PR policy (draft/close/comment). Dashboard: second job on same repo returns **429**; global concurrency limit returns **429** with “retry shortly.”
 
 ### 4.3 Services overview
 
 | Service / integration | Runtime | Responsibility |
 |----------------------|---------|----------------|
-| `legacy-modernize` CLI | GHA `ubuntu-latest` or local dev | Orchestrates graphs, reads env/profile |
-| GitHub Actions | GitHub-hosted | Schedules jobs, secrets, concurrency |
+| `modernizer-run-web-job` | CI or operator shell | Thin console entry → dashboard agent-job HTTP API (`legacy_modernizer.run_web_job`) |
+| `modernize-web` FastAPI | Long-lived process on agent host | **Primary:** dashboard catalog, **async** agent jobs, autonomous scheduler; legacy sync REST |
+| GitHub Actions | Optional | Org policy–driven schedules calling HTTP; not required for MVP operation |
 | AWS Bedrock | Regional API | LLM inference for analyze/refactor/failure text |
 | GitHub REST | api.github.com | Branches, PRs, comments |
 | Linear API | optional | Issue create/link |
-| Docker | optional on runner | PHPUnit / static analyzers per profile |
+| Docker | optional on host | PHPUnit / static analyzers per profile |
 
 ---
 
@@ -328,16 +386,31 @@ Gate fails → no branch or branch deleted → backlog `blocked` or `manual_only
 
 ### 5.2 API (commands and queries)
 
-**Synchronous commands (MVP)**
+**HTTP — synchronous (paths + JSON bodies, no long poll)**
 
-- `legacy-modernize discover [--profile PATH]`
-- `legacy-modernize worker [--profile PATH] [--dry-run] [--max-tasks N]`
+- **`POST /api/discover`** — `repo_root`, `profile`, optional `backlog` / `runs_log`, `dry_run`, `collection_month`, `collection_week`, `max_new_tasks`.
+- **`POST /api/worker`** — same path fields; `max_tasks` (defaults to `policies.tasks_per_invocation`), `worker_target_week`, month/week filters on body.
+- **`POST /api/run-cycle`** — discover then worker; `skip_discover`, `max_new_tasks`, `max_tasks`, `worker_target_week`, etc.
+- **`POST /api/governance`** — `profile`, `output`, `pattern_docs[]`, `dry_run`, `no_llm`, optional `repo_root`.
+- **`GET /api/health`** — process up; `workspace_root`, `workspace_enforced`, `dashboard_catalog`; autonomous snapshot (`autonomous_scheduler_poll_seconds`, `autonomous_repos_enabled`, `autonomous_repos_busy`).
+- **`GET /api/registry`** — list enabled rows from a registry YAML path.
 
-**Queries:** read-only inspection via backlog JSON export or `BACKLOG.md` generation (optional).
+**HTTP — dashboard (catalog + async agent)**
 
-**Async:** none in MVP (GHA job is the queue); future: webhook-driven worker.
+- **`GET/POST/PATCH/DELETE /api/dashboard/repos`** — CRUD for `StoredRepo` rows in `web_repos.json` (paths validated when workspace root is enforced).
+- **`GET /api/dashboard/repos/{repo_id}/agent-preflight`** — cheap checks (paths, hints) before starting a job.
+- **`POST /api/dashboard/repos/{repo_id}/agent-jobs`** — body `AgentJobStartBody`: `kind` ∈ `first_start` \| `run_cycle` \| `discover` \| `worker` \| `governance`; `dry_run`; `skip_governance`; `skip_discover` (for `run_cycle`). Returns `job_id`, `poll_url`, `stream_url`.
+- **`GET /api/dashboard/repos/{repo_id}/agent-jobs/{job_id}`** — status, `summary`, `error`, `event_count`.
+- **`GET /api/dashboard/repos/{repo_id}/agent-jobs/{job_id}/stream`** — **SSE** (`text/event-stream`), JSON objects per line after `data:`.
+- **`POST /api/dashboard/repos/{repo_id}/recover-stale`** — body `RecoverStaleBody` (`older_than_minutes`, default 90); re-queues stale `in_progress` tasks in the repo’s backlog JSON.
 
-**Constraints:** `max_tasks` default 1; timeouts per recipe step; GitHub rate limit backoff; Bedrock token limits enforced in `input_guard`.
+**Packaged helper:** `modernizer-run-web-job` (console script in `pyproject.toml`) posts to the same agent-job endpoint for CI or scripts.
+
+**Queries:** backlog inspection via JSON on disk / state branch; dashboard repo list via `GET /api/dashboard/repos`.
+
+**Async (MVP):** In-process **threaded** agent jobs + SSE (not a separate queue service). **Scheduling** defaults to the **autonomous scheduler** inside `modernize-web` and manual Agent runs; **optional** external cron or GitHub Actions may call REST or `modernizer-run-web-job`. Future: webhook-driven worker / PR-comment loop (design in platform overview).
+
+**Constraints:** `max_tasks` default from profile; timeouts per recipe step; GitHub rate limit backoff; Bedrock token limits enforced in `input_guard`; dashboard agent job registry prunes old finished jobs (bounded); **≤2** concurrent agent jobs, **one** per repo.
 
 ### 5.3 Non-functional per service
 
@@ -356,13 +429,13 @@ Gate fails → no branch or branch deleted → backlog `blocked` or `manual_only
 - Discover job success rate; worker job success rate.
 - Time to complete per job; Bedrock invocation count and approximate tokens (from `cost_tracker`).
 
-**Alerting (post-MVP or manual):** Slack/email on repeated worker failure—optional; MVP relies on GHA failure notifications.
+**Alerting (post-MVP or manual):** Slack/email on repeated worker failure—optional; MVP relies on **server logs**, job **SSE** / poll status, and (if used) CI failure notifications.
 
-**Logging:** Structured JSON logs per node; correlation id = `github.run_id` + task id; upload logs as workflow artifacts.
+**Logging:** Structured JSON logs per node; correlation id = task id and optional `github.run_id` when jobs run inside Actions; upload logs as workflow artifacts **only when using CI**.
 
 ### 6.2 Health and resilience
 
-- **`GET /health` / `/ready`** (if FastAPI enabled): process up; optional profile file readable.
+- **`GET /api/health`** on `modernize-web`: process up; returns `workspace_root`, `workspace_enforced`, `dashboard_catalog`, and autonomous scheduler fields (`autonomous_scheduler_poll_seconds`, `autonomous_repos_enabled`, `autonomous_repos_busy`).
 - **Retries:** HTTP clients for GitHub/Bedrock with exponential backoff and max attempts.
 - **Circuit breaker:** optional future for Bedrock; MVP fail-fast with clear backlog error.
 - **Idempotency:** PR creation checks existing open PR for same task key; branch names include run id.
@@ -371,7 +444,7 @@ Gate fails → no branch or branch deleted → backlog `blocked` or `manual_only
 
 ## 7. Eventing and Kafka design
 
-**MVP:** **Not applicable.** No Kafka. Events are implicit in **GHA runs**, **git history**, and **backlog/worker_runs** files.
+**MVP:** **Not applicable.** No Kafka. Events are implicit in **GHA runs**, **git history**, **backlog/worker_runs** files, and **in-process** dashboard job buffers (SSE pushes **thought** / **summary** / **error** / **done** style events to the browser—ephemeral, not durable event storage).
 
 **Future:** If central observability or multi-tenant orchestration is needed, introduce topics (e.g. `modernizer.task.completed`) with schema registry—out of MVP scope.
 
@@ -380,6 +453,8 @@ Gate fails → no branch or branch deleted → backlog `blocked` or `manual_only
 ## 8. Data model, persistence, and future DB
 
 ### 8.1 Persistence strategy: default file/git, optional SQLite
+
+**Dashboard operator catalog:** Separately from backlog artifacts, the SPA persists **registered repos** and agent-related fields in **`web_repos.json`** under **`MODERNIZER_WEB_DATA`** (default **`.modernizer/`** in the server cwd). Implemented in `dashboard/store.py` (`RepoStore`). This file holds `repo_root`, `profile_path`, optional backlog/runs overrides, `pattern_doc_paths`, `governance_output_path`, month/week filters, `agent_autonomous_enabled`, `agent_interval_seconds`, `agent_last_cycle_at`, `agent_last_failed_at`, etc. It is **not** a substitute for `backlog.json` / SQLite on the state branch.
 
 **ADR-001 (revised):** The MVP **does not require** a network database (PostgreSQL, MySQL). Default persistence is **git + JSON** (`backlog.json` / `worker_runs.jsonl`) for minimal ops and human-readable diffs.
 
@@ -470,7 +545,7 @@ JSON Schemas for API/LLM I/O and for JSON columns should live under `specs/contr
 
 **PostgreSQL** when any of the following become true:
 
-- Many **concurrent workers across machines** (not only GHA `concurrency` + single runner).
+- Many **concurrent workers across machines** (not only one agent host or a single CI concurrency group).
 - **Central** multi-repo reporting, SLA dashboards, or heavy analytics on history.
 - Need **network-attached** DB for security zoning (secrets in Vault, DB in private subnet).
 
@@ -478,7 +553,7 @@ JSON Schemas for API/LLM I/O and for JSON columns should live under `specs/contr
 
 ### 8.6 Retention and history
 
-- **Artifacts:** follow org default (often 90 days) for logs/junit from GHA.
+- **Artifacts:** when using GitHub Actions, follow org default (often 90 days) for logs/junit; on a bare server, rotate local log files per your policy.
 - **State branch:** retained until operator prunes; consider tagging `backlog-snapshot-YYYYMMDD` before risky profile changes (JSON or SQLite file).
 - **Git history** on the state branch remains the audit trail for persisted backlog changes.
 - **SQLite:** same retention as JSON file; optionally `VACUUM` or snapshot copy before profile migrations.
@@ -493,7 +568,7 @@ JSON Schemas for API/LLM I/O and for JSON columns should live under `specs/contr
 
 ## 10. Rollout, risk, and change management
 
-**Rollout:** P0–P4 phased plan (discover-only → worker dry-run → PR on fork/canary → narrow pattern on monolith → scheduled worker with `max_tasks=1`); feature flag via profile (`enable_pr: false` dry-run) and GHA inputs.
+**Rollout:** P0–P4 phased plan (discover-only → worker dry-run → PR on fork/canary → narrow pattern on monolith → **autonomous or scheduled** worker with `max_tasks=1`); feature flags via profile (`enable_pr: false` dry-run) and dashboard/HTTP job payloads (not GHA-specific).
 
 **Rollback:** Disable scheduled worker; revert profile pattern additions; close open agent branches if needed.
 
@@ -504,7 +579,7 @@ JSON Schemas for API/LLM I/O and for JSON columns should live under `specs/contr
 ## 11. Cross-references and governance
 
 - **Documents:** `docs/prd.md`, `docs/deployment.md`, `specs/README.md` (engineering REQ traceability, when added).
-- **Decision log:** Record major tradeoffs (Mode A vs B, state branch vs artifacts, Bedrock vs other LLM) in `specs/implementation/decisions.md` or ADRs.
+- **Decision log:** Record major tradeoffs (server vs CI triggers, state branch vs artifacts, Bedrock vs other LLM) in `specs/implementation/decisions.md` or ADRs.
 - **Tickets:** Map EPICs to MVP slices (discover, worker dry-run, first PR) in the team’s issue tracker.
 
 ### 11.1 Architectural decision records (ADR summary)
@@ -512,15 +587,16 @@ JSON Schemas for API/LLM I/O and for JSON columns should live under `specs/contr
 | ID | Decision | Status | Notes |
 |----|----------|--------|-------|
 | **ADR-001** | **No network DB required**; default **git + JSON** backlog; **optional SQLite** single-file store | Accepted | See [§8.1](#81-persistence-strategy-default-filegit-optional-sqlite), [§8.2](#82-persistence-options-ranked) option D. |
-| **ADR-002** | **Mode A deployment** — workflows live in target monolith repo | Accepted | Simplest `REPO_ROOT`; see diagram [§4.0.2](#402-deployment--mode-a-recommended-mvp). Mode B (tool repo + PAT) documented separately. |
+| **ADR-002** | **Server-hosted `modernize-web`** as default deployment; **optional** “Mode A” GitHub Actions in the monolith for CI-only teams | Accepted | Actions are a trigger layer, not the product core; see [§4.0.2](#402-deployment--server-hosted-agent-recommended-mvp). Mode B (tool repo + PAT) documented separately. |
 | **ADR-003** | **Dedicated state branch** preferred over committing backlog to `main` | Accepted | Reduces noise on default branch; aligns with [§8.2](#82-persistence-options-ranked) options A/D. |
 | **ADR-004** | **LangGraph** for orchestration (discovery graph vs worker graph) | Accepted | Clear separation of inventory vs transformation; checkpointing optional later. |
 | **ADR-005** | **AWS Bedrock** as primary LLM provider for MVP | Proposed | Alternatives: OpenAI API, Azure OpenAI—abstract via `LlmClient` interface. |
 | **ADR-006** | **One task per worker invocation** by default (`tasks_per_invocation: 1`) | Accepted | Controls cost and review load; explicit override for rare bulk experiments. |
 | **ADR-007** | **Impact analysis via ripgrep recipes** in profile, not full LSP in MVP | Accepted | Faster to ship; known false positives—conservative NO-GO mitigates. |
 | **ADR-008** | **Human merge only** — no auto-merge | Accepted | Non-negotiable for regulated / high-risk codebases. |
-| **ADR-009** | **Kafka / event bus** — not used in MVP | Accepted | GHA + git + JSONL sufficient; see [§7](#7-eventing-and-kafka-design). |
+| **ADR-009** | **Kafka / event bus** — not used in MVP | Accepted | Server process + git + JSONL sufficient; optional CI triggers; see [§7](#7-eventing-and-kafka-design). |
 | **ADR-010** | **SDD specs (`specs/mvp`)** for engineering this repo only, not loaded by runtime agent | Accepted | Runtime = code + profile + prompts; reduces coupling. |
+| **ADR-011** | **Web dashboard + async agent jobs** as primary operator path; **HTTP automation** (`modernizer-run-web-job`, `curl`, optional Actions) | Accepted | FastAPI `web_server.py`, `dashboard/` routers, threaded jobs + SSE, `MODERNIZER_WEB_DATA`; autonomous scheduler for repeat `run_cycle`. |
 
 Long-form ADRs (problem, options, outcome) should be added under `specs/implementation/decisions/` as `ADR-00x-title.md` when implementation starts.
 
@@ -530,8 +606,8 @@ Long-form ADRs (problem, options, outcome) should be added under `specs/implemen
 
 | Phase | Goal | Success signal |
 |-------|------|----------------|
-| **P0** | CI green on `discover` only; backlog visible (state branch or artifact) | Scheduled discover completes; backlog non-empty on real repo |
-| **P1** | `worker --dry-run` on `workflow_dispatch` | JSON report attached; NO-GO paths exercised |
+| **P0** | Discover only; backlog visible (state branch or paths in profile) | Discover completes from **server**; backlog non-empty on real repo |
+| **P1** | Worker **dry-run** from dashboard or HTTP | NO-GO paths exercised; JSON/summary visible in job result |
 | **P2** | Real branch + PR on fork or canary directory if available | One PR merged manually after review |
 | **P3** | Real PR on monolith narrow pattern (single high-priority pattern / REQ) | One small PR merged; post-merge no incident |
-| **P4** | Enable schedule for worker (e.g. weekly) with `max_tasks=1` | Steady trickle of PRs |
+| **P4** | **Autonomous** or external schedule with `max_tasks=1` | Steady trickle of PRs |

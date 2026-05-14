@@ -26,6 +26,18 @@ export const StoredRepoSchema = z.object({
   agent_autonomous_enabled: z.boolean().optional().default(false),
   agent_interval_seconds: z.number().optional().default(3600),
   agent_last_cycle_at: z.string().nullable().optional(),
+  agent_last_failed_at: z.string().nullable().optional(),
+  agent_quota_day_utc: z.string().nullable().optional(),
+  agent_quota_week_iso: z.string().nullable().optional(),
+  agent_quota_discover_day: z.number().optional().default(0),
+  agent_quota_discover_week: z.number().optional().default(0),
+  agent_quota_worker_tasks_day: z.number().optional().default(0),
+  agent_quota_pr_review_day: z.number().optional().default(0),
+  agent_orchestration_max_discover_per_day: z.number().nullable().optional(),
+  agent_orchestration_max_discover_per_week: z.number().nullable().optional(),
+  agent_orchestration_max_worker_tasks_per_day: z.number().nullable().optional(),
+  agent_orchestration_max_pr_review_cycles_per_day: z.number().nullable().optional(),
+  agent_webhook_last_at: z.string().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 })
@@ -43,6 +55,14 @@ export const HealthResponseSchema = z.object({
   workspace_root: z.string().nullable().optional(),
   workspace_enforced: z.boolean().optional(),
   dashboard_catalog: z.string().optional(),
+  autonomous_scheduler_poll_seconds: z.number().optional(),
+  autonomous_repos_enabled: z.number().optional(),
+  autonomous_repos_busy: z.number().optional(),
+})
+
+export const RecoverStaleResponseSchema = z.object({
+  recovered_tasks: z.number(),
+  backlog: z.string(),
 })
 
 export const BoardTaskSchema = z.object({

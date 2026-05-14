@@ -29,6 +29,8 @@ GOVERNANCE_SYSTEM = (
     "Do not invent file paths, line numbers, or metrics not supplied.\n"
     "- Prefer concrete checklists using `- [ ]` for actionable items.\n"
     "- Call out security, reliability, and review expectations explicitly.\n"
+    "- Tie **Per-pattern guidance** bullets to the pattern ids and facts from the payload; "
+    "readers should see which pattern each rule applies to.\n"
 )
 
 

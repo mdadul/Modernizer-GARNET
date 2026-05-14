@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -62,45 +62,77 @@ export function PatternEditor({
   saveError: Error | null
 }) {
   const [text, setText] = useState(() => initialAnalysisGuidance(repo))
+  const [preview, setPreview] = useState(false)
 
   return (
     <Card className="border-[#E2E5EF] bg-white shadow-sm">
       <CardHeader className="border-b border-[#E2E5EF] bg-[#F8F9FC]">
-        <CardTitle className="text-base text-[#454E6E]">
-          {'Patterns & modernization targets'}
-        </CardTitle>
-        <CardDescription className="text-[#6B7490]">
-          One long field for any repo or stack. This text is streamed into live analysis so
-          operators and agents share the same priorities (alongside YAML regex rules in the
-          profile).
-        </CardDescription>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base text-[#454E6E]">
+              {'Patterns & modernization targets'}
+            </CardTitle>
+            <CardDescription className="text-[#6B7490]">
+              One long field for any repo or stack. This text is streamed into live analysis so
+              operators and agents share the same priorities (alongside YAML regex rules in the
+              profile).
+            </CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setPreview((v) => !v)}
+            className="shrink-0 gap-1.5 text-[#6B7490]"
+          >
+            {preview ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            {preview ? 'Edit' : 'Preview'}
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-5">
         <div className="space-y-2">
           <Label htmlFor="analysis-guidance" className="text-sm font-medium text-[#454E6E]">
             Guidance
           </Label>
-          <textarea
-            id="analysis-guidance"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={ANALYSIS_GUIDANCE_PLACEHOLDER}
-            rows={16}
-            spellCheck
-            className={cn(
-              'min-h-[14rem] w-full resize-y rounded-xl border border-[#E2E5EF] bg-[#F8F9FC]',
-              'px-3 py-2 text-sm leading-relaxed text-[#454E6E] shadow-sm placeholder:text-[#C8CDE0]',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4051BF] focus-visible:border-[#4051BF]',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-              'transition-colors',
-            )}
-          />
+          {preview ? (
+            <div
+              className={cn(
+                'min-h-[14rem] w-full rounded-xl border border-[#E2E5EF] bg-[#F8F9FC]',
+                'px-4 py-3 text-sm leading-relaxed text-[#454E6E]',
+              )}
+            >
+              {text.trim() ? (
+                <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">
+                  {text}
+                </pre>
+              ) : (
+                <p className="text-[#C8CDE0]">Nothing saved yet.</p>
+              )}
+            </div>
+          ) : (
+            <textarea
+              id="analysis-guidance"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={ANALYSIS_GUIDANCE_PLACEHOLDER}
+              rows={16}
+              spellCheck
+              className={cn(
+                'min-h-[14rem] w-full resize-y rounded-xl border border-[#E2E5EF] bg-[#F8F9FC]',
+                'px-3 py-2 text-sm leading-relaxed text-[#454E6E] shadow-sm placeholder:text-[#C8CDE0]',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4051BF] focus-visible:border-[#4051BF]',
+                'disabled:cursor-not-allowed disabled:opacity-50',
+                'transition-colors',
+              )}
+            />
+          )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
-            disabled={saving}
+            disabled={saving || preview}
             onClick={() => onSave(text)}
             className="bg-[#4051BF] text-white hover:bg-[#3344A8]"
           >
@@ -112,6 +144,9 @@ export function PatternEditor({
               'Save guidance'
             )}
           </Button>
+          {text.trim() && (
+            <span className="text-xs text-[#9AA3BE]">{text.trim().split(/\s+/).length} words</span>
+          )}
         </div>
         {saveError && (
           <p className="rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-sm text-[#DC2626]">

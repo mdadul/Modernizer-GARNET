@@ -1,0 +1,41 @@
+# Optional GitHub Actions snippet — trigger a run_cycle on an existing **modernize-web** server.
+# Copy into your workflow. Configure repository secrets:
+#   MODERNIZER_BASE_URL  (e.g. https://agent.example.com — no trailing slash)
+#   MODERNIZER_REPO_ID   (UUID from the dashboard catalog)
+#
+# The server must be reachable from GitHub-hosted runners (or use a self-hosted runner).
+# Poll GET .../agent-jobs/{job_id} until status is completed or failed.
+
+name: Trigger modernize-web agent job (example)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start run_cycle
+        env:
+          BASE: ${{ secrets.MODERNIZER_BASE_URL }}
+          RID: ${{ secrets.MODERNIZER_REPO_ID }}
+        run: |
+          set -euo pipefail
+          RESP=$(curl -sS -X POST "${BASE}/api/dashboard/repos/${RID}/agent-jobs" \
+            -H "Content-Type: application/json" \
+            -d '{"kind":"run_cycle","dry_run":false,"skip_governance":true,"skip_discover":false}')
+          echo "$RESP"
+          JOB_ID=$(echo "$RESP" | python -c "import json,sys; print(json.load(sys.stdin)['job_id'])")
+          echo "job_id=$JOB_ID"
+          for i in $(seq 1 120); do
+            ST=$(curl -sS "${BASE}/api/dashboard/repos/${RID}/agent-jobs/${JOB_ID}")
+            echo "$ST"
+            STATUS=$(echo "$ST" | python -c "import json,sys; print(json.load(sys.stdin)['status'])")
+            if [ "$STATUS" = "completed" ] || [ "$STATUS" = "failed" ]; then
+              test "$STATUS" = "completed"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "timeout waiting for job"
+          exit 1

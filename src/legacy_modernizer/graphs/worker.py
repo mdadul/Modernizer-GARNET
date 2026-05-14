@@ -15,7 +15,13 @@ from legacy_modernizer.backlog.models import BacklogTask, WorkerRunRecord
 from legacy_modernizer.backlog.recovery import fail_stuck_in_progress_tasks
 from legacy_modernizer.graphs.agent_branch import format_agent_branch
 from legacy_modernizer.graphs.subagents import run_analyst, run_architect, run_engineer, run_planner
-from legacy_modernizer.integrations.gh_cli import gh_available, gh_pr_create, git_push_origin
+from legacy_modernizer.integrations.gh_cli import (
+    gh_available,
+    gh_create_issue_comment,
+    gh_pr_create,
+    gh_set_pull_draft,
+    git_push_origin,
+)
 from legacy_modernizer.integrations.github_client import (
     GitHubClient,
     authenticated_remote_url,
@@ -25,6 +31,7 @@ from legacy_modernizer.integrations.github_client import (
     git_push,
     git_sync_base_branch,
     parse_github_repository,
+    parse_pr_number_from_url,
     resolve_token,
 )
 from legacy_modernizer.integrations.slack_client import notify_pr_created
@@ -161,7 +168,14 @@ def _analyst_node(state: dict[str, Any]) -> dict[str, Any]:
     impact = state["impact"]
     dry_run = bool(state.get("dry_run"))
     planner_payload = state.get("planner_payload")
-    out = run_analyst(profile, repo_root, task, impact, dry_run=dry_run, planner_payload=planner_payload)
+    out = run_analyst(
+        profile,
+        repo_root,
+        task,
+        impact,
+        dry_run=dry_run,
+        planner_payload=planner_payload,
+    )
     merged = {**state, **out}
     if not out.get("analyst_go", True):
         reasons = list(state.get("gate_reasons") or [])
@@ -212,7 +226,7 @@ def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
 def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
     if state.get("dry_run"):
         logger.info("worker.pr: dry_run skip git/github")
-        return {**state, "pr_url": None, "branch_compare_url": None}
+        return {**state, "pr_url": None, "branch_compare_url": None, "pr_number": None}
     profile: RepoProfile = state["profile"]
     repo_root = Path(state["repo_root"])
     task: BacklogTask = state["task"]
@@ -345,8 +359,11 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
             "pr_url": None,
             "branch_name": branch,
             "branch_compare_url": compare_url,
+            "pr_number": None,
         }
 
+    pr_url: str | None = None
+    pr_number: int | None = None
     if profile.github.use_gh_cli:
         if not gh_available():
             raise RuntimeError(
@@ -366,6 +383,7 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
             draft=is_draft,
             reviewers=reviewers,
         )
+        pr_number = parse_pr_number_from_url(pr_url)
     else:
         token = resolve_token()
         if not token:
@@ -390,6 +408,7 @@ def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
         "pr_url": pr_url,
         "branch_name": branch,
         "branch_compare_url": compare_url,
+        "pr_number": pr_number,
     }
 
 
@@ -406,6 +425,51 @@ def _validate_node(state: dict[str, Any]) -> dict[str, Any]:
         "validation_outcomes": outcomes,
         "validation_detail": detail,
     }
+
+
+def _validation_policy_node(state: dict[str, Any]) -> dict[str, Any]:
+    """Apply ``policies.on_validation_failure`` when validation failed after PR creation."""
+    if state.get("dry_run") or state.get("validation_ok", True):
+        return state
+    profile: RepoProfile = state["profile"]
+    mode = profile.policies.on_validation_failure
+    pr_url = state.get("pr_url")
+    pr_number = state.get("pr_number")
+    if pr_number is None and isinstance(pr_url, str):
+        pr_number = parse_pr_number_from_url(pr_url)
+    if pr_number is None:
+        logger.warning("validation_policy: no PR number; skipping GitHub side-effects")
+        return state
+    repo_root = Path(state["repo_root"])
+    owner, repo = parse_github_repository(profile)
+    detail = str(state.get("validation_detail") or "").strip()[:12000]
+    use_gh = profile.github.use_gh_cli and gh_available()
+    token = resolve_token()
+    if not use_gh and not token:
+        logger.warning("validation_policy: no GitHub token and gh unavailable; skipping %s", mode)
+        return state
+    try:
+        if mode == "comment_pr":
+            body = (
+                "## Automated validation failed\n\n"
+                f"```\n{detail or '(no detail)'}\n```\n\n"
+                "_This comment was posted by legacy-modernizer per "
+                "`policies.on_validation_failure: comment_pr`._"
+            )
+            if use_gh:
+                gh_create_issue_comment(repo_root, owner, repo, pr_number, body[:65500])
+            else:
+                with GitHubClient(token, owner, repo) as gh:
+                    gh.create_issue_comment(pr_number, body[:65500])
+        elif mode == "draft_pr":
+            if use_gh:
+                gh_set_pull_draft(repo_root, owner, repo, pr_number, draft=True)
+            else:
+                with GitHubClient(token, owner, repo) as gh:
+                    gh.set_pull_draft(pr_number, draft=True)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("validation_policy GitHub action failed: %s", e)
+    return state
 
 
 def _notify_slack_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -553,6 +617,7 @@ def build_worker_graph() -> Any:
     g.add_node("engineer", _engineer_node)
     g.add_node("pr", _apply_and_pr)
     g.add_node("validate", _validate_node)
+    g.add_node("validation_policy", _validation_policy_node)
     g.add_node("notify_slack", _notify_slack_node)
     g.add_node("finalize", _finalize)
     g.add_node("finalize_no_pr", _finalize_no_pr)
@@ -583,7 +648,8 @@ def build_worker_graph() -> Any:
         {"finalize_dry": "finalize_dry", "pr": "pr"},
     )
     g.add_edge("pr", "validate")
-    g.add_edge("validate", "notify_slack")
+    g.add_edge("validate", "validation_policy")
+    g.add_edge("validation_policy", "notify_slack")
     g.add_edge("notify_slack", "finalize")
     g.add_edge("finalize", END)
     g.add_edge("finalize_no_pr", END)

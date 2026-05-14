@@ -197,7 +197,7 @@ export function AppShell() {
   return (
     <>
       <Toaster richColors position="top-right" />
-      <div className="flex min-h-screen bg-[#F8F9FC]">
+      <div className="flex min-h-screen bg-[#F7F8FA]">
         <ReposSidebar
           repos={repos}
           activeRepoId={resolvedRepoId}
@@ -218,78 +218,74 @@ export function AppShell() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <header className="flex items-center justify-between gap-3 border-b border-[#E2E5EF] bg-white px-4 py-4 sm:px-6">
-            <div className="flex min-w-0 flex-1 items-start gap-3">
+          {/* Top header */}
+          <header className="flex items-center justify-between gap-3 border-b border-[#E4E8F0] bg-white px-4 py-3.5 sm:px-6">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="mt-0.5 shrink-0 text-[#454E6E] lg:hidden"
+                className="shrink-0 text-[#8A93B0] hover:text-[#1A2332] lg:hidden"
                 aria-label="Open repositories menu"
                 onClick={() => setSidebarOpen(true)}
               >
                 <Menu className="h-5 w-5" />
               </Button>
               <div className="min-w-0">
-              <h1 className="text-xl font-semibold tracking-tight text-[#454E6E]">
-                {selected ? selected.name : 'Dashboard'}
-              </h1>
-              <div className="mt-1 flex items-center gap-2 text-sm text-[#9AA3BE]">
-                <Server className="h-3.5 w-3.5" />
-                {health.data?.ok ? (
-                  <>
-                    <span className="text-[#16A34A]">API connected</span>
-                    {health.data.workspace_enforced ? (
-                      <Badge
-                        variant="secondary"
-                        className="border border-[#C7CCEE] bg-[#EEF0FB] text-[11px] text-[#4051BF]"
-                      >
-                        path lock on
-                      </Badge>
-                    ) : (
-                      <Badge
-                        variant="outline"
-                        className="border-[#E2E5EF] text-[11px] text-[#9AA3BE]"
-                      >
-                        path lock off
-                      </Badge>
-                    )}
-                  </>
-                ) : health.isPending ? (
-                  'API…'
-                ) : (
-                  <span className="text-[#DC2626]">API offline</span>
-                )}
-              </div>
+                <h1 className="text-lg font-semibold tracking-tight text-[#1A2332]">
+                  {selected ? selected.name : 'Dashboard'}
+                </h1>
+                <div className="mt-0.5 flex items-center gap-2 text-xs text-[#8A93B0]">
+                  <Server className="h-3 w-3" />
+                  {health.data?.ok ? (
+                    <>
+                      <span className="font-medium text-[#16A34A]">API connected</span>
+                      {health.data.workspace_enforced ? (
+                        <Badge className="border border-[#C7CCEE] bg-[#EEF0FB] px-1.5 py-0 text-[10px] font-medium text-[#4051BF]">
+                          path lock on
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="border-[#E4E8F0] px-1.5 py-0 text-[10px] text-[#8A93B0]">
+                          path lock off
+                        </Badge>
+                      )}
+                    </>
+                  ) : health.isPending ? (
+                    <span>Connecting…</span>
+                  ) : (
+                    <span className="font-medium text-[#DC2626]">API offline</span>
+                  )}
+                </div>
               </div>
             </div>
+
             {selected && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button
-                    variant="destructive"
+                    variant="ghost"
                     size="sm"
-                    className="gap-1 bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FCA5A5] hover:text-[#991B1B] border border-[#FCA5A5]"
+                    className="gap-1.5 text-[#8A93B0] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                     disabled={deleteRepo.isPending}
                   >
                     {deleteRepo.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                     ) : (
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     )}
                     Remove
                   </Button>
                 </AlertDialogTrigger>
-                <AlertDialogContent className="border-[#E2E5EF] bg-white text-[#454E6E]">
+                <AlertDialogContent className="border-[#E4E8F0] bg-white">
                   <AlertDialogHeader>
-                    <AlertDialogTitle className="text-[#454E6E]">Remove repository?</AlertDialogTitle>
-                    <AlertDialogDescription className="text-[#6B7490]">
-                      Remove "{selected.name}" from this dashboard workspace. This does not delete
-                      files on disk.
+                    <AlertDialogTitle className="text-[#1A2332]">Remove repository?</AlertDialogTitle>
+                    <AlertDialogDescription className="text-[#4B5772]">
+                      Remove &ldquo;{selected.name}&rdquo; from this dashboard workspace. This does
+                      not delete files on disk.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel className="border-[#E2E5EF] text-[#454E6E] hover:bg-[#F8F9FC]">
+                    <AlertDialogCancel className="border-[#E4E8F0] text-[#4B5772] hover:bg-[#F7F8FA]">
                       Cancel
                     </AlertDialogCancel>
                     <AlertDialogAction
@@ -304,101 +300,88 @@ export function AppShell() {
             )}
           </header>
 
+          {/* Main content */}
           {!selected ? (
-            <div className="flex flex-1 items-center justify-center p-8 text-[#9AA3BE]">
+            <div className="flex flex-1 items-center justify-center p-8 text-[#8A93B0]">
               {reposQuery.isPending
                 ? 'Loading repositories…'
-                : 'Select or add a repository to configure patterns and run analysis.'}
+                : 'Select or add a repository to get started.'}
             </div>
           ) : (
-            <div className="flex-1 overflow-auto p-6">
+            <div className="flex-1 overflow-auto">
               <Tabs
                 value={tab}
                 onValueChange={(v) => setTabInUrl(normalizeDashboardTab(v))}
-                className="w-full max-w-none"
+                className="flex w-full flex-col"
               >
-                <TabsList className="border border-[#E2E5EF] bg-[#F8F9FC]">
-                  <TabsTrigger
-                    value="overview"
-                    className="data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
-                  >
-                    Overview
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="patterns"
-                    className="data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
-                  >
-                    {'Patterns & targets'}
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="agent"
-                    className="data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
-                  >
-                    Agent
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="analysis"
-                    className="data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
-                  >
-                    Live analysis
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="board"
-                    className="gap-1.5 data-[state=active]:bg-white data-[state=active]:text-[#4051BF] data-[state=active]:shadow-sm text-[#6B7490]"
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    Task board
-                  </TabsTrigger>
-                </TabsList>
+                {/* Tab bar — sits flush against header */}
+                <div className="bg-white px-4 sm:px-6">
+                  <TabsList>
+                    <TabsTrigger value="overview">Overview</TabsTrigger>
+                    <TabsTrigger value="patterns">Patterns</TabsTrigger>
+                    <TabsTrigger value="agent">Agent</TabsTrigger>
+                    <TabsTrigger value="analysis">Analysis</TabsTrigger>
+                    <TabsTrigger value="board">
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      Board
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
 
-                <TabsContent value="overview">
-                  <OverviewTab selected={selected} />
-                </TabsContent>
+                {/* Tab content */}
+                <div className="p-4 sm:p-6">
+                  <TabsContent value="overview">
+                    <OverviewTab
+                      selected={selected}
+                      onTabChange={(t) => setTabInUrl(normalizeDashboardTab(t))}
+                    />
+                  </TabsContent>
 
-                <TabsContent value="patterns">
-                  <PatternEditor
-                    key={`${selected.id}-${selected.updated_at}`}
-                    repo={selected}
-                    saving={patchRepo.isPending}
-                    saveError={patchRepo.error instanceof Error ? patchRepo.error : null}
-                    onSave={(guidance) =>
-                      patchRepo.mutate({
-                        id: selected.id,
-                        body: { analysis_guidance: guidance, pattern_intents: [] },
-                      })
-                    }
-                  />
-                </TabsContent>
+                  <TabsContent value="patterns">
+                    <PatternEditor
+                      key={`${selected.id}-${selected.updated_at}`}
+                      repo={selected}
+                      saving={patchRepo.isPending}
+                      saveError={patchRepo.error instanceof Error ? patchRepo.error : null}
+                      onSave={(guidance) =>
+                        patchRepo.mutate({
+                          id: selected.id,
+                          body: { analysis_guidance: guidance, pattern_intents: [] },
+                        })
+                      }
+                    />
+                  </TabsContent>
 
-                <TabsContent value="agent">
-                  <AgentTab
-                    key={`${selected.id}-${selected.updated_at}`}
-                    repoId={selected.id}
-                    selected={selected}
-                  />
-                </TabsContent>
+                  <TabsContent value="agent">
+                    <AgentTab
+                      key={`${selected.id}-${selected.updated_at}`}
+                      repoId={selected.id}
+                      selected={selected}
+                    />
+                  </TabsContent>
 
-                <TabsContent value="board">
-                  <BoardTab
-                    repoId={selected.id}
-                    board={boardQuery.data}
-                    isLoading={boardQuery.isPending}
-                    isError={boardQuery.isError}
-                    errorMessage={
-                      boardQuery.error instanceof Error ? boardQuery.error.message : null
-                    }
-                  />
-                </TabsContent>
+                  <TabsContent value="board">
+                    <BoardTab
+                      repoId={selected.id}
+                      board={boardQuery.data}
+                      isLoading={boardQuery.isPending}
+                      isError={boardQuery.isError}
+                      errorMessage={
+                        boardQuery.error instanceof Error ? boardQuery.error.message : null
+                      }
+                    />
+                  </TabsContent>
 
-                <TabsContent value="analysis">
-                  <AnalysisTab
-                    streamDryRun={streamDryRun}
-                    onStreamDryRunChange={setStreamDryRun}
-                    onRun={runStream}
-                    streamBusy={streamBusy}
-                    streamLines={streamLines}
-                  />
-                </TabsContent>
+                  <TabsContent value="analysis">
+                    <AnalysisTab
+                      streamDryRun={streamDryRun}
+                      onStreamDryRunChange={setStreamDryRun}
+                      onRun={runStream}
+                      streamBusy={streamBusy}
+                      streamLines={streamLines}
+                    />
+                  </TabsContent>
+                </div>
               </Tabs>
             </div>
           )}

@@ -9,13 +9,20 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from legacy_modernizer.dashboard.routes import dashboard_router
-from legacy_modernizer.dashboard.services.autonomous_scheduler import start_autonomous_scheduler
+from legacy_modernizer.dashboard.routes import dashboard_router, github_webhook
+from legacy_modernizer.dashboard.services.autonomous_scheduler import (
+    scheduler_status_for_health,
+    start_autonomous_scheduler,
+)
 from legacy_modernizer.dashboard.store import web_repos_catalog_path
 from legacy_modernizer.graphs.discovery import run_discover
 from legacy_modernizer.graphs.worker import run_worker
@@ -97,11 +104,25 @@ def _optional_path(raw: str | None) -> Path | None:
     return optional_allowed_path(raw)
 
 
+def _log_langsmith_status() -> None:
+    """Log whether LangSmith tracing is active at startup."""
+    api_key = os.environ.get("LANGSMITH_API_KEY", "").strip()
+    tracing_on = os.environ.get("LANGSMITH_TRACING", "").lower() in ("1", "true", "yes")
+    if api_key and tracing_on:
+        project = os.environ.get("LANGSMITH_PROJECT", "legacy-modernizer")
+        logger.info("LangSmith tracing ENABLED — project=%r", project)
+    else:
+        logger.info(
+            "LangSmith tracing DISABLED (set LANGSMITH_API_KEY + LANGSMITH_TRACING=true to enable)"
+        )
+
+
 def create_app() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    _log_langsmith_status()
     app = FastAPI(
         title="Legacy Modernizer",
-        version="0.1.0",
+        version="0.2.0",
         description="Run discover, worker, and governance from the web UI or curl.",
     )
     _default_origins = "http://127.0.0.1:5173,http://localhost:5173"
@@ -123,12 +144,17 @@ def create_app() -> FastAPI:
     @api.get("/health")
     def health() -> dict[str, Any]:
         base = workspace_root()
-        return {
+        out: dict[str, Any] = {
             "ok": True,
             "workspace_root": str(base) if base else None,
             "workspace_enforced": base is not None,
             "dashboard_catalog": str(web_repos_catalog_path()),
         }
+        try:
+            out.update(scheduler_status_for_health())
+        except Exception:  # noqa: BLE001
+            logger.exception("health_scheduler_snapshot_failed")
+        return out
 
     @api.post("/discover")
     def api_discover(body: DiscoverBody) -> dict[str, Any]:
@@ -269,6 +295,7 @@ def create_app() -> FastAPI:
         ]
         return {"registry": str(reg_path), "repos": rows}
 
+    api.include_router(github_webhook.router, prefix="/github")
     api.include_router(dashboard_router)
     app.include_router(api)
 

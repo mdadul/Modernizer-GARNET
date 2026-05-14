@@ -20,9 +20,9 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       const msg = this.state.error.message
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-950 p-8 text-center text-zinc-100">
+        <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F7F8FA] p-8 text-center text-[#1A2332]">
           <h1 className="text-lg font-semibold">Something broke</h1>
-          <p className="max-w-md text-sm text-zinc-400">{msg}</p>
+          <p className="max-w-md text-sm text-[#4B5772]">{msg}</p>
           <div className="flex flex-wrap justify-center gap-2">
             <Button type="button" onClick={() => window.location.reload()}>
               Reload page

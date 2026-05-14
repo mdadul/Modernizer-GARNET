@@ -23,32 +23,43 @@ logger = logging.getLogger(__name__)
 
 SYSTEM = """You are the Analyst subagent for a legacy-code modernization pipeline.
 
-## Rules
+## Hard rules
 - You MUST NOT invent metrics, caller counts, or blast-radius numbers.
   Only use the numbers given in the user message.
-- If blast radius or caller count is already high per the given thresholds, prefer "no_go".
+- If blast radius or caller count exceeds the thresholds in the user message, emit "no_go".
+- Your output MUST be valid JSON matching the schema below — no extra keys, no markdown fences.
 
-## Reasoning process (follow these steps before writing JSON)
-1. **Understand the finding**: Quote the snippet. What does this code actually do?
-2. **Verify impact**: Use `search_code` or `read_file` if you need more context about \
-how widely this pattern is used. Don't assume — check.
-3. **Critical path assessment**: Is this file on a payment, auth, or checkout path? \
-Check the file name and the caller list.
-4. **Modernization value**: Is this a high-value upgrade (deprecated/removed API) or \
-cosmetic (style-only)? High-value changes get more tolerance for complexity.
-5. **Failure modes**: List the top 3 concrete scenarios where this change could break \
+## Required output schema
+```json
+{
+  "risk_notes": "string — concise 1-3 sentence risk summary",
+  "failure_modes": [
+    {"mode": "specific error type", "mitigation": "actionable mitigation step"}
+  ],
+  "go_recommendation": "go | no_go",
+  "rationale": "string — one paragraph referencing your tool findings",
+  "modernization_alignment": "string — how this fits the target stack",
+  "modernization_opportunities": ["string", "..."]
+}
+```
+
+## Reasoning process (follow ALL steps before writing JSON)
+1. **Orient yourself**: Use `list_directory_tree` on the finding file's directory to understand \
+module layout. Use `find_symbol` to locate the exact definition if it's a function or class.
+2. **Read the code**: Use `read_file_range` on the specific section (not the whole file \
+unless small). Quote the relevant snippet in your rationale.
+3. **Verify impact**: Use `search_code` with no file-count limit to find every usage of the \
+legacy pattern. Use `find_imports` to count files that import the affected symbol.
+4. **Critical path assessment**: Is this file on a payment, auth, or checkout path? \
+Check file name and caller list. Name specific files if they are on critical paths.
+5. **Modernization value**: Is this a high-value upgrade (deprecated/removed API, security \
+fix) or cosmetic (style-only)? High-value changes get more tolerance for complexity.
+6. **Failure modes**: List the top 3 concrete scenarios where this change could break \
 production. Be specific — name the error type, not just "it might fail".
-6. **Decision**: Weigh all factors above. Emit "go" only if risk is manageable.
-
-## Output format
-Output a single JSON object with these keys (raw JSON only, no markdown fences):
-- risk_notes (string, concise)
-- failure_modes (array of { "mode": string, "mitigation": string })
-- go_recommendation: either "go" or "no_go"
-- rationale (string, one short paragraph — mention your reasoning from steps 1-5)
-- modernization_alignment (string): how this finding fits the target stack
-- modernization_opportunities (array of strings): concrete upgrades toward modern patterns \
-(do not invent file paths)
+7. **Decision**: Weigh all factors. Emit "go" only if risk is manageable given the profile \
+thresholds. Use `no_go` if callers > max_callers OR blast_radius > max_blast_radius.
+8. **Self-check**: Confirm `go_recommendation` matches your rationale. If steps 3-4 show \
+high risk, do NOT emit "go". Ensure every `failure_modes[].mitigation` is actionable.
 """
 
 
@@ -117,22 +128,25 @@ def run_analyst(
 - pattern_id: {finding.pattern_id}
 - snippet: {finding.snippet}
 
-Impact metrics (authoritative — do not change these):
+Impact metrics (authoritative — do NOT change these numbers):
 - blast_radius_score: {impact.blast_radius}
 - caller_hits_returned: {caller_count}
 - critical_path_keyword_flag: {impact.critical_path}
 
-Thresholds from profile:
+Thresholds from profile (auto no_go if exceeded):
 - max_callers: {profile.gate_thresholds.max_callers}
 - max_blast_radius: {profile.gate_thresholds.max_blast_radius}
 
-Optional file context:
+Initial file context (may be partial — use read_file_range for more):
 {ctx or "(none)"}
 
 {mod}{planner_section}
 
-Use your available tools (search_code, read_file) to verify any assumptions before deciding.
-Then output your JSON analysis.
+## Tool usage instructions
+Start with `list_directory_tree` on the parent directory of {finding.file_path!r}, \
+then use `find_symbol` + `read_file_range` to read the relevant section, \
+then `search_code` to verify usage breadth, then `find_imports` for blast radius.
+Produce your JSON analysis only after completing these checks.
 """
 
     use_tools = profile.subagents.enabled

@@ -1,80 +1,210 @@
 # Legacy Modernizer
 
-Profile-driven modernization for **many repositories**: each repo has its own YAML profile, optional pattern docs, backlog paths, and automation (cron / registry). **Slack is optional and off by default** (integration exists but is not the focus).
+A profile-driven AI agent that **discovers, plans, and modernizes code** across many repositories — running a full Governance → Discover → Worker → Pull Request pipeline, with a web dashboard for control and monitoring.
 
-**Primary control plane:** use the **web dashboard** (`modernize-web` + Vite UI) to add repos, edit guidance, run live analysis, open the **Agent** tab to run discover+worker cycles, and optionally enable **autonomous** background scheduling. The `modernize` CLI remains available for automation and advanced operators until you migrate jobs to HTTP (see `modernizer-run-web-job` and `/api/dashboard/repos/{id}/agent-jobs` in OpenAPI).
+Each repo has its own YAML profile, optional pattern docs, backlog, and optional autonomous scheduling. All LLM steps use **AWS Bedrock** (Claude via `langchain-aws`). Slack integration exists but is off by default.
 
-<img width="1666" height="1001" alt="image" src="https://github.com/user-attachments/assets/883c1e33-8e24-4c03-a6b0-ca9672b193a1" />
+<img width="1666" height="1001" alt="dashboard screenshot" src="https://github.com/user-attachments/assets/883c1e33-8e24-4c03-a6b0-ca9672b193a1" />
 
+Read **[docs/platform-overview.md](docs/platform-overview.md)** for the full multi-repo flow, monthly discovery, governance checklist, queue/cron, and PR-comment loop details.
 
-Read **[docs/platform-overview.md](docs/platform-overview.md)** for multi-repo flow, monthly discovery, governance checklist, queue/cron, and the planned PR-comment loop. Server setup: [docs/deployment-server.md](docs/deployment-server.md).
+---
 
-## Install (development)
+## Quick start
+
+### 1. Install
 
 ```bash
+git clone <repo>
 cd legacy-moderizer
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-**LLM agents:** `agents.governance_llm_enabled` / `agents.discovery_llm_enabled` (defaults on) drive **Bedrock** governance Markdown and post-scan discovery refinement; use `--no-llm` or disable in YAML to force templates / raw regex order only. Worker still runs **Analyst → Architect → Engineer** via the same Bedrock stack.
+### 2. Configure AWS Bedrock
 
-## CLI and CI (legacy / automation)
-
-The **`modernize`** Typer CLI is still the reference for **scripted** discover/worker/registry flows and matches the examples in GitHub Actions snippets in the docs. For **HTTP-only** automation against a running `modernize-web` instance, install the package and use:
+Create a `.env` file (copy from `.env.example`):
 
 ```bash
-modernizer-run-web-job --base-url http://127.0.0.1:8765 --repo-id <dashboard-repo-uuid> --kind run_cycle
+cp .env.example .env
 ```
 
-Equivalent `curl` calls are documented in [docs/platform-overview.md](docs/platform-overview.md). A future release may narrow the CLI surface once every workflow is exposed under `/api/dashboard/...`.
+Minimum required:
 
 ```bash
-# One repo cycle: discover → worker (PR + validation)
-modernize run-cycle --repo-root /path/to/monolith --profile data/profiles/example-php.yaml
-
-# Monthly intake: tag new tasks with YYYY-MM and cap how many enqueue this run
-modernize discover --repo-root /path/to/monolith --profile data/profiles/example-php.yaml \
-  --collection-month 2026-05 --max-new-tasks 40
-
-# Worker only for that month’s queue
-modernize worker --repo-root /path/to/monolith --profile data/profiles/example-php.yaml \
-  --collection-month 2026-05 --max-tasks 1
-
-# Governance checklist (do/don’t) from profile + pattern docs
-modernize governance --profile data/profiles/example-php.yaml \
-  --output data/governance/example.md --pattern-doc docs/repos/example/patterns.md
-
-# Multi-repo registry (copy data/registry.example.yaml → data/registry.yaml)
-modernize list-repos --registry data/registry.example.yaml
-modernize run-registry --registry data/registry.yaml --collection-month 2026-05
+# .env
+AWS_REGION=us-east-1
+AWS_ACCESS_KEY_ID=your-access-key-id
+AWS_SECRET_ACCESS_KEY=your-secret-access-key
 ```
 
-**Secrets / config:** `GH_TOKEN` or `GITHUB_REPOSITORY` / `github.repository`, Bedrock (`AWS_REGION`, IAM) when LLM steps run. See deployment docs.
+> **Note:** You must also enable model access in the [AWS Bedrock console](https://console.aws.amazon.com/bedrock/) → **Model access** for the model you intend to use (default: Claude 3.5 Sonnet).
 
-## Web UI (browser)
+If you use an IAM role, instance profile, or AWS SSO, omit the key/secret — boto3 picks up credentials automatically.
 
-Run the same flows as the CLI from a **dashboard** (Tailwind + shadcn-style components). Prefer **`?tab=agent`** after onboarding to drive **run_cycle**-equivalent jobs without pasting filesystem paths into curl.
+Optional overrides:
 
-1. **API:** `modernize-web` (listens on `127.0.0.1:8765` by default). OpenAPI: [http://127.0.0.1:8765/docs](http://127.0.0.1:8765/docs). Keep this running while you use the UI.
-2. **Frontend:** `cd web && npm install && npm run dev` → [http://localhost:5173](http://localhost:5173). Vite proxies `/api` to the API. The dev proxy uses the same **`MODERNIZER_WEB_HOST`** / **`MODERNIZER_WEB_PORT`** as `modernize-web` (defaults above), so a **502** on `/api/...` usually means the API is not listening on that host/port.
+| Variable | Purpose | Default |
+|---|---|---|
+| `AWS_REGION` | Bedrock region | — (required) |
+| `AWS_ACCESS_KEY_ID` | Static credentials | boto3 chain |
+| `AWS_SECRET_ACCESS_KEY` | Static credentials | boto3 chain |
+| `AWS_SESSION_TOKEN` | Temporary credentials | — |
+| `BEDROCK_MODEL_ID` | Override model from profile | `profile.bedrock.model_id` |
 
-**Journey:** paste a **GitHub URL** → the API **clones** into `MODERNIZER_WEB_DATA/workspaces/<id>/source`, writes **`profile.yaml`** (with `github.repository`, absolute backlog paths, language-specific starter patterns when markers exist), then you add **one long guidance note** (patterns + targets), run **Live analysis**, and use the **Agent** tab to **preflight**, save discover/worker filters, **start the first discover+worker cycle**, and optionally turn on **autonomous** scheduling (server-side interval). Use **Manual paths** only if you already have a checkout. Private repos: set **`GITHUB_TOKEN`** on the API host (HTTPS clone).
+### 3. Start the backend
 
-**Persistence:** registered repos and pattern intents are stored under **`MODERNIZER_WEB_DATA`** (default: `<cwd>/.modernizer/web_repos.json`). Add `.modernizer/` to `.gitignore` if you do not want local state committed.
+```bash
+source .venv/bin/activate
+dotenv run modernize-web        # if using .env file
+# or
+AWS_REGION=us-east-1 modernize-web   # inline
+```
 
-Environment (optional):
+API listens at `http://127.0.0.1:8765`. OpenAPI docs: [http://127.0.0.1:8765/docs](http://127.0.0.1:8765/docs).
 
-- **`MODERNIZER_WEB_ROOT`** — absolute root directory; all `repo_root`, `profile`, backlog/runs overrides, registry path, governance paths must resolve under it. Use this whenever the API is not strictly localhost-only.
-- **`MODERNIZER_WEB_DIST`** — if set to the absolute path of `web/dist` after `npm run build`, the API process also serves the built UI at `/` (API remains under `/api/...`).
-- **`MODERNIZER_WEB_HOST`** / **`MODERNIZER_WEB_PORT`** — bind address and port for `modernize-web`.
+### 4. Start the frontend
 
-## Layout
+```bash
+cd web && npm install && npm run dev
+```
 
-The backend uses a **src layout**: installable code lives under `src/<package>/` so tests and tools resolve the **same** package the wheel would ship (see `pyproject.toml`: `sources = ["src"]`, `pythonpath = ["src"]` for pytest). The inner folder **`legacy_modernizer/`** is the **Python import root**—it must match `from legacy_modernizer…` everywhere and the `[project.scripts]` entry points (`modernize`, `modernize-web`, `modernizer-run-web-job`). The PyPI-style project name is `legacy-modernizer` (hyphen); Python modules use underscores. Renaming that folder would mean renaming the **package** (large churn across imports, scripts, and docs).
+Dashboard at [http://localhost:5173](http://localhost:5173). Vite proxies `/api` to the backend. A **502** on `/api/…` means the backend is not running.
 
-- `src/legacy_modernizer/` — CLI, LangGraph graphs, backlog, GitHub helpers, registry, `web_server.py` (FastAPI), `dashboard/` (`routes/` + `services/` for repos, GitHub import, discovery SSE/jobs), `http_paths.py`.
-- `web/` — Vite + React control panel.
-- `data/profiles/` — example per-repo profiles.
-- `data/registry.example.yaml` — multi-repo manifest template.
-- `tests/fixtures/php_monolith/` — minimal PHP tree for tests.
+---
+
+## How the pipeline works
+
+```
+Governance  →  Discover  →  Worker  →  Pull Request
+(optional)
+```
+
+| Phase | What it does |
+|---|---|
+| **Governance** | Generates a Markdown policy report (Dos & Don'ts, per-pattern guidance) and writes it to the configured output path |
+| **Discover** | Scans the codebase with ripgrep, refines findings with LLM, and adds modernization tasks to the backlog |
+| **Worker** | Picks the highest-priority queued task, runs Planner → Analyst → Architect → Engineer, and commits the changes |
+| **Pull Request** | Opens a GitHub PR with the committed changes |
+
+Use **Start first cycle** in the Agent tab to run all phases in sequence. Use **Dry run** to preview without writing files or creating PRs.
+
+---
+
+## Dashboard walkthrough
+
+1. **Add a repo** — paste a GitHub URL or a local path. The API clones the repo and generates a starter `profile.yaml`.
+2. **Patterns tab** — add your modernization guidance (what to change, what to avoid, target stack).
+3. **Analysis tab** — run a live scan to preview what the agent would find. Accept findings to populate the backlog.
+4. **Agent tab** — check preflight, save settings, then click **Start first cycle**. Watch the pipeline progress live.
+5. **Board tab** — track tasks across Queued → In Progress → Done → Error.
+
+**Autonomous scheduling:** enable the "Auto-schedule" toggle in the Agent tab to have the server run discover + worker cycles automatically on a configurable interval, respecting daily/weekly quotas.
+
+---
+
+## Environment variables
+
+### Required for LLM steps
+
+| Variable | Description |
+|---|---|
+| `AWS_REGION` | AWS region with Bedrock access (e.g. `us-east-1`) |
+
+### Optional / overrides
+
+| Variable | Description |
+|---|---|
+| `BEDROCK_MODEL_ID` | Override the Bedrock model from the repo profile |
+| `GITHUB_TOKEN` | For cloning private repos and creating PRs |
+| `MODERNIZER_WEB_ROOT` | Absolute root; all repo paths must resolve under it (use in production) |
+| `MODERNIZER_WEB_DATA` | Where repo registrations are stored (default: `<cwd>/.modernizer/`) |
+| `MODERNIZER_WEB_DIST` | Absolute path to `web/dist` — serves built UI from the API process |
+| `MODERNIZER_WEB_HOST` | API bind address (default: `127.0.0.1`) |
+| `MODERNIZER_WEB_PORT` | API port (default: `8765`) |
+
+### LangSmith tracing (optional)
+
+LLM agent calls are instrumented with [`langsmith.traceable`](https://docs.smith.langchain.com/). Tracing is fully opt-in and silent when disabled.
+
+| Variable | Description |
+|---|---|
+| `LANGSMITH_API_KEY` | Your LangSmith API key |
+| `LANGSMITH_TRACING` | Set to `true` to enable tracing |
+| `LANGSMITH_PROJECT` | Project name in LangSmith (default: `legacy-modernizer`) |
+
+When enabled, the startup log confirms:
+
+```
+INFO legacy_modernizer.web_server LangSmith tracing ENABLED — project='legacy-modernizer'
+```
+
+---
+
+## HTTP automation
+
+Run a job against a running server without the UI:
+
+```bash
+modernizer-run-web-job \
+  --base-url http://127.0.0.1:8765 \
+  --repo-id <dashboard-repo-uuid> \
+  --kind run_cycle
+```
+
+Or with `curl`:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/dashboard/repos/<id>/agent-jobs \
+  -H "Content-Type: application/json" \
+  -d '{"kind": "run_cycle", "dry_run": false}'
+```
+
+See [docs/platform-overview.md](docs/platform-overview.md) for all endpoint details. Re-queue stuck `in_progress` tasks from the Agent tab or:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/dashboard/repos/<id>/recover-stale \
+  -H "Content-Type: application/json" \
+  -d '{"older_than_minutes": 90}'
+```
+
+GitHub Actions integration: [docs/deployment.md](docs/deployment.md) and [docs/snippets/gha-trigger-agent-job.yml](docs/snippets/gha-trigger-agent-job.yml).
+
+---
+
+## Project layout
+
+```
+src/legacy_modernizer/     # Python package (import root)
+  graphs/                  # LangGraph pipelines (worker, discovery)
+  graphs/subagents/        # Planner, Analyst, Architect, Engineer, Governance
+  integrations/            # Bedrock client, GitHub, Slack
+  tools/                   # Agent tools (search_code, find_symbol, etc.)
+  backlog/                 # Task store and recovery
+  dashboard/               # FastAPI routes + services for the web UI
+  services/                # Preflight, guardrails, governance checklist
+  web_server.py            # FastAPI app entrypoint
+
+web/                       # Vite + React dashboard (Tailwind + shadcn/ui)
+data/profiles/             # Example per-repo YAML profiles
+data/registry.example.yaml # Multi-repo manifest template
+tests/                     # Pytest test suite
+docs/                      # Platform overview, deployment guides
+```
+
+The backend uses a **src layout** — all code lives under `src/` so tests and the installed wheel resolve the same package. The PyPI project name is `legacy-modernizer` (hyphen); Python imports use `legacy_modernizer` (underscore).
+
+---
+
+## Running tests
+
+```bash
+source .venv/bin/activate
+python -m pytest
+```
+
+---
+
+## Persistence
+
+Registered repos and settings are stored under `MODERNIZER_WEB_DATA` (default: `<cwd>/.modernizer/`). Add `.modernizer/` to `.gitignore` to avoid committing local state.

@@ -24,24 +24,43 @@ logger = logging.getLogger(__name__)
 SYSTEM = """You are the Architect subagent. Given a finding, impact summary, analyst notes, \
 and modernization targets, produce an implementation plan toward **modern** patterns.
 
-## Before planning — use your tools
-1. Use `list_files` to understand the module structure around the finding file.
-2. Use `find_imports` to discover what other modules import or reference the affected symbol.
-3. Use `read_file` on 1-3 closely related files to understand existing conventions \
-(naming, imports, error handling style).
-Then produce your plan. `files_to_touch` must contain paths you have verified exist \
-(use `list_files` to confirm).
+## Hard rules
+- If the Analyst emitted `go_recommendation: no_go` in their report, respond immediately with:
+  `{"skip": true, "reason": "<copy analyst rationale>", "files_to_touch": [], "subtasks": []}`.
+  Do NOT produce a full plan for a vetoed task.
+- Every path in `files_to_touch` MUST be verified to exist via your tools before inclusion.
+- Your output MUST be raw JSON only — no markdown fences, no prose outside the JSON object.
 
-## Output format
-Respond with a single JSON object (raw JSON only, no markdown fences):
-- refactoring_plan (string, markdown bullet list ok)
-- files_to_touch (array of verified repo-relative file paths as strings)
-- constraints (array of strings, e.g. "no behavior change", "preserve public API")
-- modernization_steps (array of strings): ordered steps toward the target stack
-- target_apis (array of strings): concrete APIs, classes, or modules to prefer
-- subtasks (array of strings): ordered imperative checklist the Engineer should follow
-- test_strategy (string): how to verify correctness (unit tests, integration, manual steps)
-- rollback_notes (string): what to check/revert if the change causes issues
+## Required tool sequence (do NOT skip)
+1. **`list_directory_tree`** — FIRST call. Understand module layout in the finding's directory \
+and any related directories (e.g. tests, interfaces, services).
+2. **`find_symbol`** — locate the definition of the function/class being changed.
+3. **`read_file_range`** — read the relevant section(s) of each file you plan to touch \
+(use line numbers from find_symbol). Read 1-3 closely related files for conventions.
+4. **`find_imports`** — verify the full set of files that depend on the affected symbol. \
+Use this to confirm your `files_to_touch` list is complete.
+5. **`search_code`** — search for the legacy pattern to catch any additional instances \
+the Planner may have missed.
+
+## Self-check before finalising JSON
+- `subtasks` must be an ordered checklist the Engineer can execute step-by-step without \
+guessing. Each subtask should name a specific file and change.
+- `test_strategy` must align with **Profile validation** commands when present.
+- `files_to_touch` must only contain paths confirmed to exist via tools.
+
+## Output schema (raw JSON, all keys required)
+```json
+{
+  "refactoring_plan": "string — markdown bullet list",
+  "files_to_touch": ["repo-relative path", "..."],
+  "constraints": ["string", "..."],
+  "modernization_steps": ["string", "..."],
+  "target_apis": ["string", "..."],
+  "subtasks": ["imperative step 1", "imperative step 2", "..."],
+  "test_strategy": "string",
+  "rollback_notes": "string"
+}
+```
 
 Do not output full file contents here — only the plan.
 """
@@ -74,6 +93,24 @@ def run_architect(
             },
         }
 
+    # Hard-stop: skip architect entirely when analyst vetoed the task
+    analyst_rec = str(analyst_report.get("go_recommendation", "go")).strip().lower()
+    if analyst_rec in ("no_go", "nogo", "reject", "stop"):
+        logger.info("architect subagent: skipping — analyst_go=no_go")
+        return {
+            "refactoring_plan": "",
+            "architect_payload": {
+                "files_to_touch": [],
+                "constraints": ["analyst vetoed this task"],
+                "modernization_steps": [],
+                "target_apis": [],
+                "subtasks": [],
+                "test_strategy": "",
+                "rollback_notes": str(analyst_report.get("rationale", ""))[:500],
+                "skip": True,
+            },
+        }
+
     finding = task.findings[0] if task.findings else None
     if not finding:
         return {"refactoring_plan": "", "architect_payload": {}}
@@ -95,7 +132,9 @@ def run_architect(
         if scope:
             parts.append(f"Scope: {scope}")
         if related:
-            parts.append("Related files (already explored): " + ", ".join(str(f) for f in related[:12]))
+            parts.append(
+                "Related files (already explored): " + ", ".join(str(f) for f in related[:12]),
+            )
         if approach:
             parts.append(f"Recommended approach: {approach}")
         if parts:
@@ -105,21 +144,26 @@ def run_architect(
 file: {finding.file_path} line: {finding.line}
 snippet: {finding.snippet}
 
-Impact (for planning only):
+Impact (for planning only — do not invent numbers):
 - blast_radius_score: {impact.blast_radius}
 - caller_hits: {len(impact.callers)}
 - critical_path_flag: {impact.critical_path}
-- rg_sample (first 20 lines): {chr(10).join(impact.callers[:20])}
+- caller sample (first 20): {chr(10).join(impact.callers[:20])}
 
-Analyst report JSON: {analyst_report}
+Analyst report:
+{analyst_report}
 
-File context:
+Initial file context (may be partial):
 {ctx or "(none)"}
 
 {mod}{planner_section}
 
-Use your tools (list_files, find_imports, read_file) to explore the codebase before finalizing \
-your plan. Verify all paths in files_to_touch actually exist.
+## Required tool usage
+1. Call `list_directory_tree` on the directory of {finding.file_path!r} first.
+2. Call `find_symbol` to locate the definition of the relevant function/class.
+3. Call `read_file_range` to read each file you plan to touch before listing it.
+4. Call `find_imports` on the affected symbol to verify blast radius.
+5. Only after these checks: produce your plan JSON.
 """
     use_tools = profile.subagents.enabled
     if use_tools:

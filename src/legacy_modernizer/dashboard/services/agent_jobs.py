@@ -10,18 +10,21 @@ import uuid
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import HTTPException
 
 from legacy_modernizer.dashboard.models import AgentJobStartBody, StoredRepoPatch
+from legacy_modernizer.dashboard.services import orchestration
 from legacy_modernizer.dashboard.store import get_repo_store
 from legacy_modernizer.graphs.discovery import run_discover
 from legacy_modernizer.graphs.worker import run_worker
 from legacy_modernizer.http_paths import optional_allowed_path, resolve_allowed_path, workspace_root
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.governance_checklist import write_governance_checklist
+from legacy_modernizer.services.pr_review_sweep import iter_pr_review_events
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,32 @@ class AgentJob:
             st: JobStatus = self.status
         n = len(buf)
         return buf[start_index:n], n, st
+
+
+def _count_worker_done_tasks(worker_results: Any) -> int:
+    if not isinstance(worker_results, list):
+        return 0
+    return sum(
+        1
+        for r in worker_results
+        if isinstance(r, dict) and str(r.get("final_outcome") or "") == "done"
+    )
+
+
+def _quota_deltas(body: AgentJobStartBody, summary: dict[str, Any] | None) -> tuple[int, int, int]:
+    """Returns (discover_runs, worker_tasks_done, pr_review_cycles) to record on success."""
+    kind = "run_cycle" if body.kind == "first_start" else body.kind
+    s = summary or {}
+    if kind == "pr_review":
+        return 0, 0, 1
+    if kind == "discover":
+        return 1, 0, 0
+    if kind == "worker":
+        return 0, _count_worker_done_tasks(s.get("worker_results")), 0
+    if kind == "run_cycle":
+        dr = 0 if body.skip_discover else 1
+        return dr, _count_worker_done_tasks(s.get("worker_results")), 0
+    return 0, 0, 0
 
 
 def sse_line(data: dict[str, Any]) -> str:
@@ -157,6 +186,21 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
     max_new = stored.agent_max_new_tasks
 
     try:
+        if kind == "pr_review":
+            yield _thought(
+                "PR review sweep: fetching inline comments and optional replies.",
+                agent="PRReview",
+            )
+            yield from iter_pr_review_events(
+                root,
+                prof,
+                backlog_path,
+                runs_path,
+                pr_number=body.pr_number,
+                dry_run=body.dry_run,
+            )
+            return
+
         if kind == "governance":
             out = (stored.governance_output_path or "").strip()
             if not out:
@@ -310,11 +354,33 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
 
 
 def start_agent_job(repo_id: str, body: AgentJobStartBody) -> AgentJob:
+    store = get_repo_store()
+    store.load()
+    stored = store.get(repo_id)
+    if stored is None:
+        raise ValueError("Repository not found")
+    try:
+        resolve_allowed_path(stored.repo_root, must_exist=True, is_dir=True)
+        prof_path = resolve_allowed_path(stored.profile_path, must_exist=True, is_dir=False)
+        prof_loaded = RepoProfile.load(prof_path)
+        backlog_path, runs_path = _resolve_paths(
+            prof_loaded,
+            optional_allowed_path(stored.backlog_path),
+            optional_allowed_path(stored.runs_log_path),
+        )
+        if workspace_root() is not None:
+            for p in (backlog_path, runs_path):
+                resolve_allowed_path(str(p), must_exist=False)
+    except HTTPException as e:
+        raise ValueError(str(e.detail)) from e
+
+    orchestration.sync_quota_periods(repo_id)
+    orchestration.assert_quota_allows(repo_id, prof_loaded, body)
+
     if not _job_slot.acquire(blocking=False):
         msg = "Too many agent jobs running; retry shortly."
         raise RuntimeError(msg)
 
-    store = get_repo_store()
     store.load()
     if store.get(repo_id) is None:
         _job_slot.release()
@@ -350,17 +416,36 @@ def start_agent_job(repo_id: str, body: AgentJobStartBody) -> AgentJob:
                     job.append_event({"type": "done"})
                 job.status = "failed" if job.error else "completed"
                 if job.status == "completed" and not body.dry_run:
-                    from datetime import UTC, datetime
-
+                    dr, wt, prc = _quota_deltas(body, job.summary)
+                    orchestration.record_job_quota_usage(
+                        repo_id,
+                        body,
+                        discover_runs=dr,
+                        worker_tasks_completed=wt,
+                        pr_review_cycles=prc,
+                    )
                     get_repo_store().update(
                         repo_id,
-                        StoredRepoPatch(agent_last_cycle_at=datetime.now(tz=UTC).isoformat()),
+                        StoredRepoPatch(
+                            agent_last_cycle_at=datetime.now(tz=UTC).isoformat(),
+                            agent_last_failed_at=None,
+                        ),
+                    )
+                elif job.status == "failed" and not body.dry_run:
+                    get_repo_store().update(
+                        repo_id,
+                        StoredRepoPatch(agent_last_failed_at=datetime.now(tz=UTC).isoformat()),
                     )
             except Exception as e:  # noqa: BLE001
                 job.status = "failed"
                 job.error = str(e)
                 job.append_event({"type": "error", "message": str(e)})
                 job.append_event({"type": "done"})
+                if not body.dry_run:
+                    get_repo_store().update(
+                        repo_id,
+                        StoredRepoPatch(agent_last_failed_at=datetime.now(tz=UTC).isoformat()),
+                    )
         finally:
             with _registry_lock:
                 _running_repo_ids.discard(repo_id)

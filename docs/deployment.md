@@ -1,8 +1,8 @@
-# Deployment (GitHub Actions — optional)
+# Deployment (GitHub Actions — fully optional)
 
-**Primary model:** run the agent on **any server** with `modernize run-cycle` (discover → worker → PR → Slack). See **[deployment-server.md](deployment-server.md)** for live agents, cron, and Slack webhooks.
+**Primary model:** run the agent on **any server** with **`modernize-web`** (dashboard + autonomous scheduler + agent jobs). See **[deployment-server.md](deployment-server.md)**.
 
-This page describes **Mode A**: running from **GitHub Actions inside the target monolith repository**, with **AWS Bedrock** via **OIDC** and a **GitHub PAT** for branch and PR operations when default `GITHUB_TOKEN` is insufficient.
+This page is for teams that **also** want discover/worker steps inside **GitHub Actions** in the target monolith (e.g. change-control), with **AWS Bedrock** via **OIDC** and a **GitHub PAT** when default `GITHUB_TOKEN` is insufficient. You do **not** need Actions to operate the product day-to-day.
 
 ## Prerequisites
 
@@ -68,17 +68,11 @@ Options:
 2. **Publish** to a private package index and `pip install legacy-modernizer==…`.
 3. **Git+HTTPS** install from a private repo (requires token in pip URL — less ideal).
 
-## Running discover and worker
+## Triggering work from Actions
 
-Typical jobs (see [.github/workflows/modernize.yml](.github/workflows/modernize.yml) in this repository for a copy-paste template):
+**Recommended:** run **`modernize-web`** on a host your team controls and trigger **agent jobs** over HTTP. Copy the example workflow from **[docs/snippets/gha-trigger-agent-job.yml](snippets/gha-trigger-agent-job.yml)** (secrets: `MODERNIZER_BASE_URL`, `MODERNIZER_REPO_ID`).
 
-```bash
-pip install -e .
-export GITHUB_REPOSITORY="org/monolith"
-export GH_TOKEN="${{ secrets.MODERNIZER_GH_PAT }}"
-modernize discover --repo-root . --profile data/profiles/example-php.yaml
-modernize worker --repo-root . --profile data/profiles/example-php.yaml --dry-run
-```
+**Alternative (no dashboard process):** call the synchronous REST API from a job after `pip install -e .`, using the same JSON bodies as [OpenAPI `/docs`](../README.md#web-ui-browser) for **`POST /api/discover`**, **`/api/worker`**, **`/api/run-cycle`**, and **`/api/governance`** (paths in the JSON payload). The checkout must match `repo_root` in the body.
 
 Persist `data/processed/backlog.json` on a **dedicated state branch** (recommended) or attach as a **workflow artifact** between discover and worker jobs.
 

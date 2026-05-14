@@ -14,7 +14,7 @@ const SheetOverlay = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay>
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
-    className={cn('fixed inset-0 z-50 bg-black/70', className)}
+    className={cn('fixed inset-0 z-50 bg-black/30 backdrop-blur-sm', className)}
     {...props}
     ref={ref}
   />
@@ -23,7 +23,7 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName
 
 const sheetVariants = {
   side: {
-    right: 'inset-y-0 right-0 h-full w-full border-l border-zinc-800 sm:max-w-md',
+    right: 'inset-y-0 right-0 h-full w-full border-l border-[#E4E8F0] sm:max-w-md',
   },
 }
 
@@ -36,14 +36,14 @@ const SheetContent = React.forwardRef<
     <SheetPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed z-50 gap-4 bg-zinc-950 p-6 shadow-lg transition',
+        'fixed z-50 gap-4 bg-white p-6 shadow-xl transition',
         sheetVariants.side[side],
         className,
       )}
       {...props}
     >
       {children}
-      <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-zinc-950 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:pointer-events-none">
+      <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm text-[#8A93B0] opacity-70 transition-opacity hover:opacity-100 hover:text-[#1A2332] focus:outline-none focus:ring-2 focus:ring-[#4051BF] focus:ring-offset-2 disabled:pointer-events-none">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </SheetPrimitive.Close>
@@ -63,7 +63,7 @@ const SheetTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Title
     ref={ref}
-    className={cn('text-lg font-semibold text-zinc-100', className)}
+    className={cn('text-lg font-semibold text-[#1A2332]', className)}
     {...props}
   />
 ))
@@ -75,7 +75,7 @@ const SheetDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Description
     ref={ref}
-    className={cn('text-sm text-zinc-400', className)}
+    className={cn('text-sm text-[#4B5772]', className)}
     {...props}
   />
 ))

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -32,6 +34,15 @@ def parse_github_repository(profile: RepoProfile | None = None) -> tuple[str, st
 
 def resolve_token() -> str:
     return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+
+
+def parse_pr_number_from_url(url: str | None) -> int | None:
+    if not url or not str(url).strip():
+        return None
+    m = re.search(r"/pull/(\d+)", str(url))
+    if m:
+        return int(m.group(1))
+    return None
 
 
 class GitHubClient:
@@ -126,6 +137,37 @@ class GitHubClient:
             except httpx.HTTPError as e:
                 logger.warning("Could not add label %s: %s", label, e)
 
+    def list_pull_request_review_comments(self, pull_number: int) -> list[dict[str, Any]]:
+        """Inline review comments on the PR diff (paginated first page up to 100)."""
+        r = self._http.get(
+            f"/repos/{self.owner}/{self.repo}/pulls/{pull_number}/comments",
+            params={"per_page": 100},
+        )
+        r.raise_for_status()
+        data = r.json()
+        return data if isinstance(data, list) else []
+
+    def create_issue_comment(self, issue_number: int, body: str) -> None:
+        r = self._http.post(
+            f"/repos/{self.owner}/{self.repo}/issues/{issue_number}/comments",
+            json={"body": body},
+        )
+        r.raise_for_status()
+
+    def create_review_comment_reply(self, comment_id: int, body: str) -> None:
+        r = self._http.post(
+            f"/repos/{self.owner}/{self.repo}/pulls/comments/{comment_id}/replies",
+            json={"body": body},
+        )
+        r.raise_for_status()
+
+    def set_pull_draft(self, pull_number: int, *, draft: bool = True) -> None:
+        r = self._http.patch(
+            f"/repos/{self.owner}/{self.repo}/pulls/{pull_number}",
+            json={"draft": draft},
+        )
+        r.raise_for_status()
+
 
 def git_fetch(repo_root: Path, remote: str = "origin") -> None:
     subprocess.run(
@@ -208,7 +250,7 @@ def git_commit_all(repo_root: Path, message: str, allow_empty: bool = False) -> 
     )
     cmd = ["git", "-C", str(repo_root), "commit", "-m", message]
     if allow_empty:
-        cmd.insert(-1, "--allow-empty")
+        cmd.append("--allow-empty")
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0 and "nothing to commit" in (proc.stdout + proc.stderr):
         return

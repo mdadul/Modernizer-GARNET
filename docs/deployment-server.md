@@ -2,11 +2,15 @@
 
 The agent is easiest to run as a **single machine** with:
 
-1. A **fixed directory** that holds one git clone of the target repo (pulled before each run).
-2. **`gh` (GitHub CLI)** for `git push` + `gh pr create` so you avoid hand-built PAT URLs in git remotes.
-3. **`modernize run-cycle`** (discover → worker → PR → Slack).
+1. **`modernize-web`** + the **Vite** UI (or built static UI) so operators use the **Agent** tab and optional **autonomous** scheduling—no separate CLI install required.
+2. A **fixed directory** that holds one git clone of the target repo (import from GitHub in the UI, or `git clone` / `git pull` yourself).
+3. **`gh` (GitHub CLI)** for `git push` + `gh pr create` and `gh api` (see the [gh command manual](https://cli.github.com/manual/gh)) so you avoid hand-built PAT URLs in git remotes.
 
-GitHub Actions is optional — see [deployment.md](deployment.md) if you still want CI.
+**Operations:** `GET /api/health` returns `workspace_root`, `dashboard_catalog`, and autonomous scheduler fields (`autonomous_repos_enabled`, `autonomous_repos_busy`, `autonomous_scheduler_poll_seconds`). After a failed agent job, autonomous retries wait **~15 minutes** before another `run_cycle` (cooldown); check server logs for `autonomous_tick_skip` with reasons (`job_busy`, `interval`, `cooldown_after_failure`).
+
+**Optional headless automation:** use **`modernizer-run-web-job`** or `curl` against **`/api/dashboard/repos/{id}/agent-jobs`** from cron instead of a local Typer CLI (removed in v0.2.0). Prefer **autonomous** in the dashboard when you want discover+worker on an interval.
+
+GitHub Actions remains optional — see [deployment.md](deployment.md) if you still want CI.
 
 ---
 
@@ -24,32 +28,28 @@ Put backlog JSON **outside** the clone if you prefer (profile `persistence.backl
 
 ## 2. One-time: install tools on the server
 
-- Python **3.11+**, this package (`pip install -e .`), **`git`**, **[GitHub CLI `gh`](https://cli.github.com/)**.
+- Python **3.11+**, this package (`pip install -e .`), **`git`**, **[GitHub CLI `gh`](https://cli.github.com/)** ([command manual](https://cli.github.com/manual/gh)).
 - AWS CLI / credentials only if you use Bedrock.
 
 ---
 
 ## 3. Clone (or refresh) the target repo
 
-**First time** (creates the directory):
+Use plain **git** (or import from GitHub in the dashboard UI, which clones under `MODERNIZER_WEB_DATA/workspaces/`).
+
+**First time:**
 
 ```bash
-modernize clone-workspace \
-  --url https://github.com/myorg/monolith.git \
-  --dest /opt/legacy-agent/repos/myorg-monolith \
-  --branch main
+git clone https://github.com/myorg/monolith.git /opt/legacy-agent/repos/myorg-monolith
 ```
 
-**Later** (same command updates: `fetch`, checkout `main`, `pull`):
+**Later** (refresh before agent work):
 
 ```bash
-modernize clone-workspace \
-  --url https://github.com/myorg/monolith.git \
-  --dest /opt/legacy-agent/repos/myorg-monolith \
-  --branch main
+git -C /opt/legacy-agent/repos/myorg-monolith fetch origin
+git -C /opt/legacy-agent/repos/myorg-monolith checkout main
+git -C /opt/legacy-agent/repos/myorg-monolith pull --ff-only origin main
 ```
-
-Equivalent manual commands are fine; this is just a small helper.
 
 ---
 
@@ -84,6 +84,8 @@ github:
 
 With **`use_gh_cli: true`**, the worker runs **`git push -u origin <branch>`** then **`gh pr create --repo owner/repo ...`**. Install `gh` on PATH.
 
+**PR review + validation on PRs (local MVP):** With **`github.use_gh_cli: true`** and **`gh`** on `PATH`, **`pr_review`** jobs list inline comments and post replies via **`gh api`** from the repo checkout (same **`gh auth`** as `gh pr create`). **`policies.on_validation_failure`** (`comment_pr`, `draft_pr`) also uses **`gh api`** in that mode, so you do not need **`GH_TOKEN`** for those steps. If **`use_gh_cli: false`**, set **`GH_TOKEN`** / **`GITHUB_TOKEN`** for HTTPS API calls instead.
+
 Labels in `pr_labels` must **exist** in the GitHub repo, or remove them — otherwise `gh pr create` may fail.
 
 ---
@@ -108,29 +110,19 @@ autonomy:
 - **`critical_path_publish`**: when impact marks payment/auth-like paths, **block** stops the task, **draft_only** forces a draft even if you use `ready_pr` elsewhere.
 - **Preflight** runs before each real task: clean working tree (so the agent does not overwrite local edits) and `git fetch origin`.
 
-If a worker process dies mid-task, tasks can stay **`in_progress`**. Re-queue stale claims:
-
-```bash
-modernize recover-stale --profile /path/to/profile.yaml --older-than-minutes 90
-```
+If a worker process dies mid-task, tasks can stay **`in_progress`**. From the **Agent** tab use **Recover stale in_progress**, or call **`POST /api/dashboard/repos/{repo_id}/recover-stale`** with JSON `{"older_than_minutes": 90}` (same behavior as the former `recover-stale` CLI command).
 
 ---
 
-## 6. Run the agent
+## 6. Run the agent (dashboard first)
 
-```bash
-export AWS_REGION=us-east-1          # if using Bedrock
-export SLACK_WEBHOOK_URL=...        # optional; enable slack in profile
+1. Start **`modernize-web`** and the SPA (see main [README](../README.md#web-ui-browser)).
+2. Add or import the repo, open **Agent**, run **preflight**, then **Start** (`run_cycle` / `first_start`) or enable **autonomous**.
 
-modernize run-cycle \
-  --repo-root /opt/legacy-agent/repos/myorg-monolith \
-  --profile /opt/legacy-agent/profile.yaml
-```
-
-Typical **cron** (pull then cycle):
+**Optional — cron without opening the UI:** refresh the clone then call **`modernizer-run-web-job`** (install this package on the host; set `MODERNIZER_WEB_HOST` / port so the job reaches the API):
 
 ```cron
-*/30 * * * * modernize clone-workspace --url https://github.com/myorg/monolith.git --dest /opt/legacy-agent/repos/myorg-monolith --branch main && /opt/legacy-agent/.venv/bin/modernize run-cycle --repo-root /opt/legacy-agent/repos/myorg-monolith --profile /opt/legacy-agent/profile.yaml >>/var/log/legacy-agent.log 2>&1
+*/30 * * * * git -C /opt/legacy-agent/repos/myorg-monolith pull --ff-only origin main && /opt/legacy-agent/.venv/bin/modernizer-run-web-job --base-url http://127.0.0.1:8765 --repo-id <uuid-from-dashboard> --kind run_cycle >>/var/log/legacy-agent.log 2>&1
 ```
 
 ---
@@ -145,7 +137,7 @@ Set **`github.use_gh_cli: false`** (default). Then set **`GH_TOKEN`** and the wo
 
 | Piece | Role |
 |-------|------|
-| `--dest` clone | Stable copy the agent scans and branches from |
-| `clone-workspace` | Refresh `main` (or your base branch) before work |
+| Git clone | Stable copy the agent scans and branches from |
+| `git fetch` / `git pull` | Refresh `main` (or your base branch) before work |
 | `gh auth` + `use_gh_cli` | Simple push + PR from the server |
-| `run-cycle` | Discover → worker → PR → Slack |
+| `modernizer-run-web-job` | Optional headless trigger for `run_cycle` when not using the Agent tab |

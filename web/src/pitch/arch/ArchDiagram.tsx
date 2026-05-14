@@ -38,7 +38,7 @@ export function ArchDiagram() {
       <rect x="16" y="100" width="128" height="52" rx="8"
         fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-300)" strokeWidth="1.5" />
       <text x="80" y="124" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="12" fontWeight="700">CLI / cron</text>
-      <text x="80" y="140" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">modernize *</text>
+      <text x="80" y="140" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">modernize-web</text>
 
       {/* ── CENTER: FastAPI ── */}
       <rect x="192" y="52" width="144" height="76" rx="10"

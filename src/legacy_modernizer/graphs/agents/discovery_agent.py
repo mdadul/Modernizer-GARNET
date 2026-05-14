@@ -27,6 +27,12 @@ DISCOVERY_SYSTEM = (
     "- Never invent finding ids; only use ids from the user payload.\n"
     "- Respect max_keep: finding_ids length must not exceed max_keep (if max_keep > 0).\n"
     "- Prefer findings that align with governance priorities and higher user impact.\n"
+    "- When governance or operator notes conflict with a finding, exclude it with a clear "
+    "reason or rank it lower — do not ignore explicit constraints.\n"
+    "- De-duplicate near-identical findings in the same file (same root issue); keep the "
+    "strongest id and exclude duplicates with brief reasons.\n"
+    "- Order finding_ids by **value/risk balance**: deprecations, security-sensitive paths, "
+    "and high-traffic modules before cosmetic or duplicate hits.\n"
 )
 
 
@@ -71,33 +77,48 @@ def refine_findings_with_llm(
     max_keep = _max_keep(max_new_tasks)
     gr = profile.guardrails
     cap_send = gr.discovery_max_findings_per_llm_batch
-    batch = findings[:cap_send]
     snip = gr.discovery_snippet_chars
-    payload_findings = [
-        {
-            "id": f.id,
-            "file_path": f.file_path,
-            "line": f.line,
-            "pattern_id": f.pattern_id,
-            "snippet": redact_secrets_in_text((f.snippet or "")[:snip]),
-            "severity": f.severity,
-        }
-        for f in batch
-    ]
-    note = (
-        f"Note: at most {cap_send} findings were sent "
-        f"({len(batch)} in this batch); prioritize within this set."
-    )
     operator_docs = ""
     if repo_root is not None:
         operator_docs = format_repo_operator_context_section(
             profile, repo_root, dry_run=dry_run
         )
-    user = f"""max_keep: {max_keep if max_keep is not None else len(batch)}
+    gov_excerpt = _governance_excerpt(
+        governance_path, limit=profile.guardrails.discovery_governance_excerpt_chars
+    )
+
+    by_id = {f.id: f for f in findings}
+    all_ordered_ids: list[str] = []
+    seen_ordered: set[str] = set()
+
+    # Process ALL findings in batches so the full set gets LLM ordering,
+    # not just the first cap_send items.
+    for batch_start in range(0, len(findings), cap_send):
+        batch = findings[batch_start : batch_start + cap_send]
+        batch_num = batch_start // cap_send + 1
+        total_batches = (len(findings) + cap_send - 1) // cap_send
+
+        payload_findings = [
+            {
+                "id": f.id,
+                "file_path": f.file_path,
+                "line": f.line,
+                "pattern_id": f.pattern_id,
+                "snippet": redact_secrets_in_text((f.snippet or "")[:snip]),
+                "severity": f.severity,
+            }
+            for f in batch
+        ]
+        note = (
+            f"Batch {batch_num}/{total_batches}: {len(batch)} findings in this request "
+            f"(total {len(findings)} findings across all batches). "
+            "Prioritize within this batch only."
+        )
+        user = f"""max_keep: {max_keep if max_keep is not None else len(findings)}
 collection_context: optional monthly batching may apply downstream.
 
 Governance excerpt:
-{_governance_excerpt(governance_path, limit=profile.guardrails.discovery_governance_excerpt_chars)}
+{gov_excerpt}
 
 Repo operator / agent markdown (may be empty):
 {operator_docs or "(none)"}
@@ -107,30 +128,41 @@ Findings (JSON array, ids are authoritative):
 
 {note}
 """
-    data = invoke_llm_json(profile, user, system_prompt=DISCOVERY_SYSTEM)
-    if not isinstance(data, dict) or data.get("_error"):
-        logger.info("discovery agent: LLM JSON missing or error; keeping scan order")
-        return _apply_cap(findings, max_keep)
-
-    raw_ids = data.get("finding_ids")
-    if not isinstance(raw_ids, list):
-        return _apply_cap(findings, max_keep)
-
-    by_id = {f.id: f for f in findings}
-    ordered: list[Finding] = []
-    for x in raw_ids:
-        if not isinstance(x, str):
+        data = invoke_llm_json(profile, user, system_prompt=DISCOVERY_SYSTEM)
+        if not isinstance(data, dict) or data.get("_error"):
+            logger.info(
+                "discovery agent: LLM JSON error on batch %s/%s; appending in scan order",
+                batch_num, total_batches,
+            )
+            for f in batch:
+                if f.id not in seen_ordered:
+                    seen_ordered.add(f.id)
+                    all_ordered_ids.append(f.id)
             continue
-        if x in by_id and x not in {f.id for f in ordered}:
-            ordered.append(by_id[x])
 
-    if not ordered:
+        raw_ids = data.get("finding_ids")
+        if not isinstance(raw_ids, list):
+            for f in batch:
+                if f.id not in seen_ordered:
+                    seen_ordered.add(f.id)
+                    all_ordered_ids.append(f.id)
+            continue
+
+        for x in raw_ids:
+            if isinstance(x, str) and x in by_id and x not in seen_ordered:
+                seen_ordered.add(x)
+                all_ordered_ids.append(x)
+
+        # Append any batch items the LLM excluded (preserving scan order for remainder)
+        for f in batch:
+            if f.id not in seen_ordered:
+                seen_ordered.add(f.id)
+                all_ordered_ids.append(f.id)
+
+    ordered_findings = [by_id[fid] for fid in all_ordered_ids if fid in by_id]
+    if not ordered_findings:
         return _apply_cap(findings, max_keep)
-
-    seen = {f.id for f in ordered}
-    rest = [f for f in findings if f.id not in seen]
-    merged = ordered + rest
-    return _apply_cap(merged, max_keep)
+    return _apply_cap(ordered_findings, max_keep)
 
 
 def _apply_cap(findings: list[Finding], max_keep: int | None) -> list[Finding]:

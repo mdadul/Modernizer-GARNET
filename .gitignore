@@ -7,3 +7,6 @@ dist/
 *.egg-info/
 tests/_preflight_git/
 .modernizer/
+
+
+.env

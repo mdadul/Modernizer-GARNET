@@ -18,6 +18,37 @@ def _pattern_for(profile: RepoProfile, pattern_id: str) -> PatternSpec | None:
     return None
 
 
+def format_validation_steps_reminder(profile: RepoProfile) -> str:
+    """Short reminder of profile shell checks so plans and patches stay testable."""
+    steps = profile.validation_steps
+    if not steps:
+        return ""
+    lines: list[str] = [
+        "## Profile validation commands (your plan and code should pass these)",
+        "_The Engineer runs these after the PR; Architect `test_strategy` should align._",
+        "",
+    ]
+    for s in steps[:16]:
+        sid = getattr(s, "id", "") or "step"
+        cmd = str(getattr(s, "command", "")).strip()
+        if cmd:
+            lines.append(f"- `{sid}`: `{cmd[:220]}`")
+    return "\n".join(lines)
+
+
+def _subagent_quality_bar() -> str:
+    return (
+        "## Cross-agent quality bar (mandatory)\n"
+        "- Prefer the **smallest correct change**; avoid unrelated refactors or new dependencies "
+        "unless the Architect plan requires them.\n"
+        "- Treat **repo operator / agent markdown** in this block as binding when it does not "
+        "conflict with the profile.\n"
+        "- Honor **migration hints** and **avoid_in_fix** for this pattern (see above); do not "
+        "contradict them.\n"
+        "- If unsure about behavior or signatures, use tools to **read/search** before asserting.\n"
+    )
+
+
 def build_modernization_context(
     profile: RepoProfile,
     repo_root: Path,
@@ -76,6 +107,14 @@ def build_modernization_context(
     if bp:
         lines.append("")
         lines.append(bp)
+
+    val = format_validation_steps_reminder(profile)
+    if val:
+        lines.append("")
+        lines.append(val)
+
+    lines.append("")
+    lines.append(_subagent_quality_bar())
 
     return "\n".join(lines)
 
@@ -149,7 +188,8 @@ def _python_suffix(profile: RepoProfile) -> str:
 - Replace `print()` debug statements with `logging` in non-script code you touch.
 - Use dataclasses or `TypedDict` over plain dicts for structured data in new code.
 - Prefer `asyncio` natively for async code; avoid adding `threading` unless CPU-bound.
-- Preserve all existing public API signatures unless the Architect plan explicitly allows changes."""
+- Preserve all existing public API signatures unless the Architect plan explicitly allows \
+changes."""
 
 
 def _javascript_suffix(profile: RepoProfile) -> str:

@@ -14,7 +14,11 @@ def test_health() -> None:
     c = TestClient(create_app())
     r = c.get("/api/health")
     assert r.status_code == 200
-    assert r.json()["ok"] is True
+    data = r.json()
+    assert data["ok"] is True
+    assert "autonomous_scheduler_poll_seconds" in data
+    assert "autonomous_repos_enabled" in data
+    assert "autonomous_repos_busy" in data
 
 
 def test_registry_lists_repos() -> None:
