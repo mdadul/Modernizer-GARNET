@@ -1,4 +1,4 @@
-"""Discovery agent: rank/filter regex findings (Bedrock + optional governance doc)."""
+"""Discovery agent: rank/filter regex findings via Bedrock."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 DISCOVERY_SYSTEM = (
     "You are the Discovery refinement agent. You receive regex scan findings and "
-    "optional governance notes.\n\n"
+    "operator context.\n\n"
     "Output a single JSON object with keys:\n"
     "- finding_ids: array of strings (subset of ids given in the user message), "
     "best remediation value first\n"
@@ -26,8 +26,8 @@ DISCOVERY_SYSTEM = (
     "Rules:\n"
     "- Never invent finding ids; only use ids from the user payload.\n"
     "- Respect max_keep: finding_ids length must not exceed max_keep (if max_keep > 0).\n"
-    "- Prefer findings that align with governance priorities and higher user impact.\n"
-    "- When governance or operator notes conflict with a finding, exclude it with a clear "
+    "- Prefer findings that align with modernization principles and higher user impact.\n"
+    "- When operator notes conflict with a finding, exclude it with a clear "
     "reason or rank it lower — do not ignore explicit constraints.\n"
     "- De-duplicate near-identical findings in the same file (same root issue); keep the "
     "strongest id and exclude duplicates with brief reasons.\n"
@@ -45,20 +45,10 @@ def _max_keep(raw: Any) -> int | None:
     return None
 
 
-def _governance_excerpt(path: Path | None, *, limit: int) -> str:
-    if path is None or not path.is_file():
-        return "(no governance document)"
-    text = redact_secrets_in_text(path.read_text(encoding="utf-8", errors="replace").strip())
-    if len(text) > limit:
-        return text[:limit] + "\n\n… (truncated)"
-    return text
-
-
 def refine_findings_with_llm(
     profile: RepoProfile,
     findings: list[Finding],
     *,
-    governance_path: Path | None,
     repo_root: Path | None = None,
     max_new_tasks: Any = None,
     dry_run: bool = False,
@@ -83,8 +73,10 @@ def refine_findings_with_llm(
         operator_docs = format_repo_operator_context_section(
             profile, repo_root, dry_run=dry_run
         )
-    gov_excerpt = _governance_excerpt(
-        governance_path, limit=profile.guardrails.discovery_governance_excerpt_chars
+    principles_block = "\n".join(f"- {p}" for p in profile.modernization.principles)
+    libraries_block = (
+        "\n".join(f"- {lib}" for lib in profile.modernization.libraries_preferred)
+        or "(none)"
     )
 
     by_id = {f.id: f for f in findings}
@@ -117,8 +109,11 @@ def refine_findings_with_llm(
         user = f"""max_keep: {max_keep if max_keep is not None else len(findings)}
 collection_context: optional monthly batching may apply downstream.
 
-Governance excerpt:
-{gov_excerpt}
+Modernization principles:
+{principles_block}
+
+Preferred libraries:
+{libraries_block}
 
 Repo operator / agent markdown (may be empty):
 {operator_docs or "(none)"}

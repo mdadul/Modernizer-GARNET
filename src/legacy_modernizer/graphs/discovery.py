@@ -41,13 +41,9 @@ def _refine_findings_node(state: dict[str, Any]) -> dict[str, Any]:
         return state
     repo_root = Path(state["repo_root"])
     dry = bool(state.get("dry_run"))
-    gov_raw = profile.agents.governance_doc_path.strip()
-    gov_path = Path(gov_raw) if gov_raw else None
-    gov_file = gov_path if gov_path and gov_path.is_file() else None
     refined = refine_findings_with_llm(
         profile,
         findings,
-        governance_path=gov_file,
         repo_root=repo_root,
         max_new_tasks=state.get("max_new_tasks"),
         dry_run=dry,

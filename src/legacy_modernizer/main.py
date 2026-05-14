@@ -39,7 +39,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Legacy Modernizer",
         version="0.2.0",
-        description="Run discover, worker, and governance from the web UI or curl.",
+        description="Run discover and worker cycles from the web UI or curl.",
     )
     origins = [
         o.strip()

@@ -71,33 +71,6 @@ def test_dry_run_with_llm_still_loads_smaller(tmp_path: Path) -> None:
     assert len(text) < 12_000
 
 
-def test_governance_prompt_receives_operator_block(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    (tmp_path / "AGENTS.md").write_text("## Ops\nAlways run phpstan.", encoding="utf-8")
-    prof = _profile(
-        bedrock={"region": "us-east-1", "model_id": "anthropic.claude-3-5-sonnet-20240620-v1:0"}
-    )
-    captured: dict[str, str] = {}
-
-    def fake_text(_profile: RepoProfile, user: str, *, system_prompt: str) -> str:
-        captured["user"] = user
-        return (
-            "# LLM governance\n\n## Executive summary\n\nok\n\n## Dos\n\n"
-            + "- [ ] " * 30
-            + "\n## Don'ts\n\n- [ ] y\n"
-        )
-
-    monkeypatch.setattr(
-        "legacy_modernizer.graphs.agents.governance_agent.invoke_llm_text",
-        fake_text,
-    )
-    from legacy_modernizer.graphs.agents.governance_agent import run_governance_markdown
-
-    run_governance_markdown(prof, [], dry_run=False, force_template=False, repo_root=tmp_path)
-    assert "Always run phpstan" in captured["user"]
-
-
 def test_discovery_prompt_receives_operator_block(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -129,7 +102,6 @@ def test_discovery_prompt_receives_operator_block(
     refine_findings_with_llm(
         prof,
         [f],
-        governance_path=None,
         repo_root=tmp_path,
         dry_run=False,
     )

@@ -42,14 +42,10 @@ class RepoOperatorContextConfig(BaseModel):
 
 
 class AgentsConfig(BaseModel):
-    """LLM agents outside the worker: governance checklist + discovery refinement."""
+    """LLM agents outside the worker: discovery refinement."""
 
-    governance_llm_enabled: bool = True
-    """Use Bedrock for governance markdown (template if disabled or no region)."""
     discovery_llm_enabled: bool = True
     """After regex scan, optionally refine/rank findings with Bedrock before backlog merge."""
-    governance_doc_path: str = ""
-    """Optional path to latest governance .md (fed into discovery agent when set)."""
 
 
 class GuardrailsConfig(BaseModel):
@@ -57,11 +53,8 @@ class GuardrailsConfig(BaseModel):
 
     max_llm_user_chars: int = 56_000
     """Hard cap on user-portion of Bedrock prompts (system prompt is not counted)."""
-    min_governance_llm_chars: int = 120
-    """Minimum LLM output length to accept as governance (else template fallback)."""
     discovery_max_findings_per_llm_batch: int = 72
     """Max findings sent to discovery refinement in one Bedrock call."""
-    discovery_governance_excerpt_chars: int = 7000
     discovery_snippet_chars: int = 240
     pattern_doc_max_chars_per_file: int = 10_000
     intent_discovery_max_tasks: int = 20

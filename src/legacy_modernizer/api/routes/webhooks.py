@@ -68,7 +68,7 @@ async def github_webhook(request: Request) -> dict[str, Any]:
             try:
                 agent_jobs.start_agent_job(
                     rid,
-                    AgentJobStartBody(kind="pr_review", dry_run=False, skip_governance=True),
+                    AgentJobStartBody(kind="pr_review", dry_run=False),
                 )
             except (RuntimeError, ValueError) as e:
                 logger.info("webhook_pr_review_skip repo_id=%s detail=%s", rid, e)

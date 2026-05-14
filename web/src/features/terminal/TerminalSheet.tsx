@@ -26,7 +26,6 @@ const AGENT_COLORS: Record<string, string> = {
   Worker: 'text-blue-400',
   Orchestrator: 'text-cyan-400',
   PRReview: 'text-green-400',
-  Governance: 'text-pink-400',
   Profile: 'text-sky-400',
   System: 'text-gray-500',
 }
@@ -36,7 +35,6 @@ const KIND_LABEL: Record<string, string> = {
   run_cycle: 'run-cycle',
   discover: 'discover',
   pr_review: 'pr-review',
-  governance: 'governance',
   analyze: 'analyze',
 }
 

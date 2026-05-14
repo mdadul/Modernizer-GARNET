@@ -31,7 +31,7 @@ def main() -> None:
     p.add_argument(
         "--kind",
         default="run_cycle",
-        choices=("first_start", "run_cycle", "discover", "worker", "governance"),
+        choices=("first_start", "run_cycle", "discover", "worker"),
     )
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
@@ -41,7 +41,6 @@ def main() -> None:
     payload = {
         "kind": args.kind,
         "dry_run": args.dry_run,
-        "skip_governance": False,
         "skip_discover": False,
     }
     body = json.dumps(payload).encode("utf-8")

@@ -129,7 +129,7 @@ def quota_allows_start(
                 return False, "discover_week_quota"
 
     uses_worker = body.kind in ("worker", "run_cycle")
-    if uses_worker and body.kind not in ("discover", "governance", "pr_review"):
+    if uses_worker and body.kind not in ("discover", "pr_review"):
         n = max(1, int(profile.policies.tasks_per_invocation))
         if lim.max_worker_tasks_per_day is not None:
             if stored.agent_quota_worker_tasks_day + n > lim.max_worker_tasks_per_day:
@@ -208,19 +208,16 @@ def decide_autonomous_job(
     worker_body = AgentJobStartBody(
         kind="run_cycle",
         dry_run=False,
-        skip_governance=False,
         skip_discover=True,
     )
     discover_body = AgentJobStartBody(
         kind="discover",
         dry_run=False,
-        skip_governance=False,
         skip_discover=False,
     )
     full_cycle = AgentJobStartBody(
         kind="run_cycle",
         dry_run=False,
-        skip_governance=False,
         skip_discover=False,
     )
 

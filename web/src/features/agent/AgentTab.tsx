@@ -125,29 +125,22 @@ function CollapsibleSection({
 
 const PIPELINE_STEPS = [
   {
-    icon: <Bot className="h-4 w-4" />,
-    number: '1',
-    title: 'Governance',
-    desc: "Writes a policy report with Dos & Don'ts for your team",
-    optional: true,
-  },
-  {
     icon: <Search className="h-4 w-4" />,
-    number: '2',
+    number: '1',
     title: 'Discover',
     desc: 'Scans the codebase and adds modernization tasks to the backlog',
     optional: false,
   },
   {
     icon: <Wrench className="h-4 w-4" />,
-    number: '3',
+    number: '2',
     title: 'Worker',
     desc: 'Picks a task, refactors the code, and commits the changes',
     optional: false,
   },
   {
     icon: <GitPullRequest className="h-4 w-4" />,
-    number: '4',
+    number: '3',
     title: 'Pull Request',
     desc: 'Opens a PR on GitHub for review and merge',
     optional: false,
@@ -263,7 +256,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
   const qc = useQueryClient()
   const { state: jobState, startJob, reset: resetJob } = useAgentJobStream(repoId, qc)
 
-  const [governanceOut, setGovernanceOut] = useState(selected.governance_output_path ?? '')
   const [patternDocs, setPatternDocs] = useState((selected.pattern_doc_paths ?? []).join('\n'))
   const [collectionMonth, setCollectionMonth] = useState(selected.agent_collection_month ?? '')
   const [collectionWeek, setCollectionWeek] = useState(selected.agent_collection_week ?? '')
@@ -312,7 +304,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
       const maxParsed = maxNew.trim() === '' ? null : Number.parseInt(maxNew, 10)
       const intParsed = Number.parseInt(intervalSec, 10)
       const body = {
-        governance_output_path: governanceOut.trim() || null,
         pattern_doc_paths: patternDocs
           .split('\n')
           .map((s) => s.trim())
@@ -550,27 +541,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
           <CardContent className="space-y-4 text-sm">
             {/* ── Essentials ─────────────────────────────────────────── */}
             <div className="space-y-4">
-              {/* Policy report file */}
-              <div className="space-y-1.5">
-                <Label className="flex items-center text-[#1A2332]">
-                  Policy report file
-                  <OptionalChip />
-                </Label>
-                <Input
-                  value={governanceOut}
-                  onChange={(e) => setGovernanceOut(e.target.value)}
-                  placeholder="e.g. docs/modernization-policy.md"
-                  className="font-mono text-xs"
-                />
-                <p className="text-[11px] leading-relaxed text-[#4B5772]">
-                  The Governance agent writes a Markdown report here — covering executive summary,
-                  Dos &amp; Don&apos;ts, per-pattern guidance, and review gates for your team.
-                </p>
-                <p className="text-[11px] text-[#8A93B0]">
-                  Leave blank to skip the governance step entirely.
-                </p>
-              </div>
-
               {/* Pattern guide files */}
               <div className="space-y-1.5">
                 <Label className="flex items-center text-[#1A2332]">
@@ -814,8 +784,7 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
                 </Button>
               </div>
               <p className="mt-1.5 text-[11px] text-[#4B5772]">
-                <strong>Start first cycle</strong> runs all 3 phases in sequence: Governance →
-                Discover → Worker.
+                <strong>Start first cycle</strong> runs both phases in sequence: Discover → Worker.
                 <br />
                 <strong>Dry run</strong> previews the full cycle — no files written, no PRs created.
               </p>
@@ -846,17 +815,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
                   title="Pick the next queued task from the backlog and refactor it"
                 >
                   Worker only
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void runKind('governance', false)}
-                  className="border-[#E4E8F0] text-xs"
-                  title="Generate or refresh the policy report file"
-                >
-                  Governance only
                 </Button>
               </div>
               <p className="mt-1.5 text-[11px] text-[#8A93B0]">

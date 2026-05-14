@@ -1,4 +1,4 @@
-"""Background agent jobs: discover, worker, governance, run-cycle (dashboard)."""
+"""Background agent jobs: discover, worker, run-cycle (dashboard)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.schemas.agent import AgentJobStartBody
 from legacy_modernizer.schemas.repo import StoredRepoPatch
 from legacy_modernizer.services import orchestration
-from legacy_modernizer.services.governance_checklist import write_governance_checklist
 from legacy_modernizer.services.pr_review_sweep import iter_pr_review_events
 from legacy_modernizer.services.store import get_repo_store
 
@@ -167,7 +166,7 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
     import os
 
     region = (prof.bedrock.region or "").strip() or os.environ.get("AWS_REGION", "")
-    llm = prof.agents.discovery_llm_enabled or prof.agents.governance_llm_enabled
+    llm = prof.agents.discovery_llm_enabled
     if llm and not region and not body.dry_run:
         yield {
             "type": "thought",
@@ -200,39 +199,6 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
                 pr_number=body.pr_number,
                 dry_run=body.dry_run,
             )
-            return
-
-        if kind == "governance":
-            out = (stored.governance_output_path or "").strip()
-            if not out:
-                yield {
-                    "type": "error",
-                    "message": "Set governance_output_path on the repo to run governance.",
-                }
-                yield {"type": "done"}
-                return
-            gov_out = resolve_allowed_path(out, must_exist=False)
-            doc_paths: list[Path] = []
-            for raw in stored.pattern_doc_paths or []:
-                p = (raw or "").strip()
-                if not p:
-                    continue
-                doc_paths.append(resolve_allowed_path(p, must_exist=True, is_dir=False))
-            yield _thought(f"Writing governance checklist to {gov_out}", agent="Governance")
-            write_governance_checklist(
-                prof,
-                doc_paths,
-                gov_out,
-                dry_run=body.dry_run,
-                force_template=body.dry_run,
-                repo_root=root,
-            )
-            yield {
-                "type": "summary",
-                "message": "Governance file written.",
-                "data": {"path": str(gov_out)},
-            }
-            yield {"type": "done"}
             return
 
         if kind == "worker" or (kind == "run_cycle" and body.skip_discover):
@@ -280,31 +246,6 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
             return
 
         if kind == "run_cycle":
-            if not body.skip_governance and (stored.governance_output_path or "").strip():
-                out = (stored.governance_output_path or "").strip()
-                try:
-                    gov_out = resolve_allowed_path(out, must_exist=False)
-                    doc_paths: list[Path] = []
-                    for raw in stored.pattern_doc_paths or []:
-                        p = (raw or "").strip()
-                        if not p:
-                            continue
-                        doc_paths.append(resolve_allowed_path(p, must_exist=True, is_dir=False))
-                    yield _thought(f"Governance → {gov_out}", agent="Governance")
-                    write_governance_checklist(
-                        prof,
-                        doc_paths,
-                        gov_out,
-                        dry_run=body.dry_run,
-                        force_template=body.dry_run,
-                        repo_root=root,
-                    )
-                except Exception as e:  # noqa: BLE001
-                    logger.exception("governance step failed")
-                    yield {"type": "error", "message": f"Governance failed: {e}"}
-                    yield {"type": "done"}
-                    return
-
             yield _thought("Discover: scanning and merging backlog.", agent="Discovery")
             d_out = run_discover(
                 root,
