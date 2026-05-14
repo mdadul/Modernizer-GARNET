@@ -9,6 +9,7 @@ from typing import Any
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
     invoke_llm_json,
+    invoke_llm_json_with_builtin_tools,
     invoke_llm_json_with_tools,
     maybe_repair_llm_json,
 )
@@ -164,7 +165,11 @@ Produce your JSON analysis only after completing these checks.
 """
 
     use_tools = profile.subagents.enabled
-    if use_tools:
+    if use_tools and profile.subagents.use_builtin_tools:
+        data = invoke_llm_json_with_builtin_tools(
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+        )
+    elif use_tools:
         data = invoke_llm_json_with_tools(
             profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
         )

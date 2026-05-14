@@ -30,6 +30,9 @@ class SubagentConfig(BaseModel):
     engineer_self_review: bool = True
     """After generating file_changes, run one follow-up LLM call to verify all subtasks \
 are addressed and fix any gaps before the PR step."""
+    use_builtin_tools: bool = False
+    """Use Anthropic's native bash + text_editor tools for analysis agents \
+(planner/analyst/architect). Requires anthropic[bedrock] and AWS credentials."""
 
 
 class RepoOperatorContextConfig(BaseModel):

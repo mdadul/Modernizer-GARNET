@@ -8,6 +8,7 @@ from typing import Any
 
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
+    invoke_llm_json_with_builtin_tools,
     invoke_llm_json_with_tools,
     maybe_repair_llm_json,
 )
@@ -119,9 +120,14 @@ Use your tools (list_files, read_file, find_imports, search_code) to deeply unde
 the codebase before answering. Explore at least 3-5 files.
 """
 
-    data = invoke_llm_json_with_tools(
-        profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
-    )
+    if profile.subagents.use_builtin_tools:
+        data = invoke_llm_json_with_builtin_tools(
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+        )
+    else:
+        data = invoke_llm_json_with_tools(
+            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
+        )
     data = maybe_repair_llm_json(
         profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000]
     )
