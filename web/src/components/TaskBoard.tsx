@@ -1,13 +1,11 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   AlertCircle,
-  Box,
   CheckCircle2,
   CircleDashed,
   Clock,
   ExternalLink,
   FileSearch,
-  GitBranch,
   GitPullRequest,
   HelpCircle,
   Info,
@@ -133,42 +131,25 @@ function timeAgo(iso: unknown): string {
   return `${Math.floor(hr / 24)}d ago`
 }
 
-function formatCreatedLine(meta: Record<string, unknown>): string {
-  const created = meta.created_at
-  const updated = meta.updated_at
-  if (typeof created === 'string' && created.trim()) {
-    const d = new Date(created)
-    if (!Number.isNaN(d.getTime())) {
-      return `Created ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}`
-    }
+/**
+ * Produces a short, human-readable ticket label from the raw task_id.
+ *
+ * Slug IDs  (e.g. "modernize-auth-service-a1b2c3d")
+ *   → "modernize-auth · a1b2"  — first two words + 4-char suffix
+ *
+ * UUID / hex IDs → first 8 chars kept as-is, lowercase.
+ */
+function readableTicketId(taskId: string): string {
+  const parts = taskId.split('-').filter(Boolean)
+  if (parts.length >= 3) {
+    const suffix = parts[parts.length - 1]!.slice(0, 4).toLowerCase()
+    const label = parts
+      .slice(0, Math.min(2, parts.length - 1))
+      .map((p) => p.toLowerCase())
+      .join('-')
+    return `${label} · ${suffix}`
   }
-  if (typeof updated === 'string' && updated.trim()) {
-    const d = new Date(updated)
-    if (!Number.isNaN(d.getTime())) {
-      return `Updated ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
-    }
-  }
-  return ''
-}
-
-function taskDisplayId(taskId: string): string {
-  const compact = taskId.replace(/-/g, '').toUpperCase()
-  if (compact.length >= 6) return `${compact.slice(0, 6)}`
-  return taskId.slice(0, 10)
-}
-
-function avatarInitials(patternId: string, taskId: string): string {
-  const src = patternId || taskId
-  const parts = src.split(/[-_/]/).filter(Boolean)
-  if (parts.length >= 2) return (parts[0]![0]! + parts[1]![0]!).toUpperCase()
-  const p = src.replace(/[^a-zA-Z0-9]/g, '')
-  return p.slice(0, 2).toUpperCase() || '—'
-}
-
-function avatarHue(taskId: string): string {
-  let h = 0
-  for (let i = 0; i < taskId.length; i++) h = (h + taskId.charCodeAt(i) * 13) % 360
-  return `hsl(${h} 42% 46%)`
+  return taskId.slice(0, 10).toLowerCase()
 }
 
 
@@ -252,9 +233,11 @@ function TaskCard({
   const isAttention = col.id === 'attention' || task.status === 'error' || task.status === 'blocked'
   const isDoing = col.id === 'doing'
   const prio = priorityConfig(task.priority)
-  const createdLine = formatCreatedLine(task.meta)
-  const initials = avatarInitials(task.pattern_id, task.task_id)
-  const bg = avatarHue(task.task_id)
+  const ago =
+    timeAgo(task.meta.completed_at) ||
+    timeAgo(task.meta.claimed_at) ||
+    timeAgo(task.meta.updated_at) ||
+    ''
 
   return (
     <li>
@@ -275,114 +258,90 @@ function TaskCard({
           isAttention ? 'border-[#FECACA]' : 'border-[#E5E7EB]',
         )}
       >
-        {/* Card body */}
-        <div className="px-3 pb-0 pt-3">
-          <div className="flex items-start justify-between gap-2">
-            <span
-              className="font-mono text-[10px] font-medium tabular-nums tracking-tight text-[#9CA3AF]"
-              title={task.task_id}
-            >
-              #{taskDisplayId(task.task_id)}
-            </span>
-            <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white"
-              style={{ backgroundColor: bg }}
-              aria-hidden
-            >
-              {initials}
-            </span>
-          </div>
-
-          <p className="mt-1.5 text-[13px] font-semibold leading-snug text-[#111827]">
-            {task.headline}
-          </p>
-
-          <div className="mt-2.5 flex flex-wrap items-center gap-1">
-            <span
-              className={cn(
-                'inline-flex max-w-full items-center gap-1 truncate rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
-                statusPillClass(task.status),
-              )}
-            >
-              {task.status.replace(/_/g, ' ')}
-            </span>
-
-            {task.pattern_id ? (
-              <span
-                className="inline-flex max-w-[10rem] items-center gap-0.5 truncate rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5563]"
-                title={task.pattern_id}
-              >
-                <Box className="h-3 w-3 shrink-0 text-[#9CA3AF]" aria-hidden />
-                {task.pattern_id}
-              </span>
-            ) : null}
-
-            <span className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] font-medium">
-              <span className={cn('h-2 w-2 shrink-0 rounded-full', prio.dotClass)} aria-hidden />
-              <span className={cn('tabular-nums', prio.textClass)}>{prio.short}</span>
-            </span>
-
-            <span className="inline-flex items-center gap-0.5 rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] tabular-nums text-[#4B5563]">
-              <FileSearch className="h-3 w-3 shrink-0 text-[#9CA3AF]" aria-hidden />
-              {task.findings_count}
-            </span>
-
-            {task.pr_url ? (
-              <span className="inline-flex items-center gap-0.5 rounded-md border border-[#DBEAFE] bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-medium text-[#1D4ED8]">
-                <GitPullRequest className="h-3 w-3 shrink-0" aria-hidden />1 PR
-              </span>
-            ) : null}
-          </div>
-
-          {isDoing ? <PipelineProgress meta={task.meta} /> : null}
-
-          {task.branch_name ? (
-            <div className="mt-2.5 flex items-center gap-1 text-[10px] text-[#6B7280]">
-              <GitBranch className="h-3 w-3 shrink-0 text-[#9CA3AF]" aria-hidden />
-              <span className="truncate font-mono" title={task.branch_name}>
-                {task.branch_name}
-              </span>
-            </div>
-          ) : null}
-
-          {task.pr_url ? (
-            <a
-              href={task.pr_url}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-2 py-1.5 text-[11px] font-medium text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
-            >
-              <GitPullRequest className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              Open pull request
-              <ExternalLink className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
-            </a>
-          ) : null}
-
-          {task.last_error ? (
-            <div className="mt-2.5 flex gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2 py-2">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" aria-hidden />
-              <p className="text-[11px] leading-relaxed text-[#991B1B]">{task.last_error}</p>
-            </div>
-          ) : null}
+        {/* ── Top row: readable ticket id + priority ── */}
+        <div className="flex items-center justify-between gap-2 px-3 pt-2.5">
+          <span
+            className="truncate font-mono text-[10px] text-[#9CA3AF]"
+            title={task.task_id}
+          >
+            {readableTicketId(task.task_id)}
+          </span>
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] font-semibold',
+              prio.textClass,
+            )}
+          >
+            <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', prio.dotClass)} aria-hidden />
+            {prio.short}
+          </span>
         </div>
 
-        {/* Tinted footer strip */}
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-b-xl bg-[#F9FAFB] px-3 py-2">
-          {createdLine ? (
-            <span className="text-[10px] text-[#9CA3AF]">{createdLine}</span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-[10px] text-[#9CA3AF]">
-              <Clock className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
-              {timeAgo(task.meta.completed_at) ||
-                timeAgo(task.meta.claimed_at) ||
-                timeAgo(task.meta.updated_at) ||
-                'No recent activity'}
-            </span>
-          )}
-          <span className="text-[10px] font-medium text-[#D1D5DB] transition-colors group-hover:text-[#4051BF]">
-            View →
+        {/* ── Headline ── */}
+        <p className="mt-1.5 line-clamp-2 px-3 text-[13px] font-semibold leading-snug text-[#111827]">
+          {task.headline}
+        </p>
+
+        {/* ── Status badge ── */}
+        <div className="mt-2 px-3">
+          <span
+            className={cn(
+              'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
+              statusPillClass(task.status),
+            )}
+          >
+            {task.status.replace(/_/g, ' ')}
           </span>
+        </div>
+
+        {/* ── Pipeline progress (in-progress column only) ── */}
+        {isDoing ? (
+          <div className="px-3">
+            <PipelineProgress meta={task.meta} />
+          </div>
+        ) : null}
+
+        {/* ── Footer: time · findings · PR link · error dot ── */}
+        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-b-xl border-t border-[#F3F4F6] bg-[#FAFAFA] px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {ago ? (
+              <span className="flex items-center gap-1 text-[10px] text-[#9CA3AF]">
+                <Clock className="h-3 w-3 shrink-0 opacity-50" aria-hidden />
+                {ago}
+              </span>
+            ) : null}
+            {task.findings_count > 0 ? (
+              <span className="flex items-center gap-0.5 text-[10px] tabular-nums text-[#9CA3AF]">
+                <FileSearch className="h-3 w-3 shrink-0 opacity-50" aria-hidden />
+                {task.findings_count}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {task.last_error ? (
+              <AlertCircle
+                className="h-3.5 w-3.5 text-[#DC2626]"
+                aria-label="Has error"
+              />
+            ) : null}
+            {task.pr_url ? (
+              <a
+                href={task.pr_url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-0.5 rounded-md border border-[#DBEAFE] bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-medium text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
+                title={task.pr_url}
+              >
+                <GitPullRequest className="h-3 w-3 shrink-0" aria-hidden />
+                PR
+                <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-60" aria-hidden />
+              </a>
+            ) : null}
+            <span className="text-[10px] font-medium text-[#D1D5DB] transition-colors group-hover:text-[#4051BF]">
+              View →
+            </span>
+          </div>
         </div>
       </div>
     </li>
