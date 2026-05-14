@@ -1,93 +1,125 @@
 /**
- * Static architecture diagram for the pitch deck (brand colors via CSS vars on parent).
+ * System + pipeline architecture diagram for the pitch deck.
+ * Uses CSS vars from pitch-theme.css (scoped to [data-pitch-root]).
  */
 export function ArchDiagram() {
   return (
     <svg
-      viewBox="0 0 720 280"
-      className="mx-auto w-full max-w-3xl"
+      viewBox="0 0 760 320"
+      className="mx-auto w-full max-w-4xl"
       role="img"
-      aria-label="System diagram: browser dashboard and CLI to FastAPI, LangGraph worker and discovery, backlog files, GitHub and Bedrock"
+      aria-label="Legacy Modernizer architecture: browser dashboard and CLI feed into FastAPI, which triggers a LangGraph worker running Planner → Analyst → Architect → Engineer, producing GitHub PRs, with AWS Bedrock as the LLM backend and a JSON/JSONL backlog on disk"
     >
-      <title>Legacy Modernizer architecture</title>
+      <title>Legacy Modernizer — system architecture</title>
       <defs>
         <linearGradient id="pitchBoxGrad" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor="var(--pitch-grey-100, #f2f4f8)" />
           <stop offset="100%" stopColor="#fff" />
         </linearGradient>
+        <marker id="arrowHead" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+          <path d="M0,1 L7,4 L0,7 Z" fill="var(--pitch-grey-400, #c4cad4)" />
+        </marker>
+        <marker id="arrowBlue" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+          <path d="M0,1 L7,4 L0,7 Z" fill="var(--pitch-primary-main, #4051bf)" />
+        </marker>
       </defs>
-      <rect x="0" y="0" width="720" height="280" fill="var(--pitch-canvas, #f8f9fc)" rx="8" />
 
-      {/* Clients */}
-      <rect x="24" y="32" width="140" height="56" rx="6" fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-300)" strokeWidth="2" />
-      <text x="94" y="58" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="13" fontWeight="600">
-        Dashboard
+      {/* Background */}
+      <rect width="760" height="320" rx="12" fill="var(--pitch-canvas, #f8f9fc)" />
+
+      {/* ── LEFT COLUMN: Clients ── */}
+      {/* Dashboard */}
+      <rect x="16" y="28" width="128" height="52" rx="8"
+        fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-300)" strokeWidth="1.5" />
+      <text x="80" y="52" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="12" fontWeight="700">Dashboard</text>
+      <text x="80" y="68" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">React · Vite</text>
+
+      {/* CLI / cron */}
+      <rect x="16" y="100" width="128" height="52" rx="8"
+        fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-300)" strokeWidth="1.5" />
+      <text x="80" y="124" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="12" fontWeight="700">CLI / cron</text>
+      <text x="80" y="140" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">modernize *</text>
+
+      {/* ── CENTER: FastAPI ── */}
+      <rect x="192" y="52" width="144" height="76" rx="10"
+        fill="var(--pitch-primary-lighter)" stroke="var(--pitch-primary-main)" strokeWidth="2" />
+      <text x="264" y="82" textAnchor="middle" fill="var(--pitch-primary-darker)" fontSize="13" fontWeight="800">FastAPI</text>
+      <text x="264" y="100" textAnchor="middle" fill="var(--pitch-primary-dark)" fontSize="10">web_server.py</text>
+      <text x="264" y="116" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="9">/api/dashboard/*</text>
+
+      {/* ── RIGHT: LangGraph pipeline box ── */}
+      <rect x="384" y="12" width="352" height="158" rx="10"
+        fill="url(#pitchBoxGrad)" stroke="var(--pitch-primary-light)" strokeWidth="2" />
+      <text x="560" y="38" textAnchor="middle" fill="var(--pitch-primary-darker)" fontSize="13" fontWeight="800">LangGraph Worker Pipeline</text>
+
+      {/* Pipeline stages */}
+      {[
+        { label: 'Planner',   sub: 'scope map',   x: 400 },
+        { label: 'Analyst',   sub: 'impact gate',  x: 463 },
+        { label: 'Architect', sub: 'file plan',    x: 526 },
+        { label: 'Engineer',  sub: 'code + lint',  x: 600 },
+        { label: 'PR',        sub: 'branch + PR',  x: 666 },
+      ].map((s, i, arr) => (
+        <g key={s.label}>
+          <rect x={s.x} y="54" width="52" height="44" rx="6"
+            fill="var(--pitch-primary-lighter)" stroke="var(--pitch-primary-light)" strokeWidth="1.5" />
+          <text x={s.x + 26} y="75" textAnchor="middle" fill="var(--pitch-primary-darker)" fontSize="9" fontWeight="700">
+            {s.label}
+          </text>
+          <text x={s.x + 26} y="88" textAnchor="middle" fill="var(--pitch-primary-dark)" fontSize="8">
+            {s.sub}
+          </text>
+          {i < arr.length - 1 && (
+            <path
+              d={`M ${s.x + 52} 76 L ${s.x + 60} 76`}
+              fill="none" stroke="var(--pitch-primary-main)" strokeWidth="1.5"
+              markerEnd="url(#arrowBlue)"
+            />
+          )}
+        </g>
+      ))}
+
+      {/* Discovery note */}
+      <text x="560" y="118" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="9">
+        Also runs: Discovery (ripgrep scan → LLM refine → backlog merge)
       </text>
-      <text x="94" y="76" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="11">
-        Vite / React
+      {/* Bedrock note */}
+      <rect x="398" y="132" width="324" height="28" rx="6"
+        fill="var(--pitch-secondary-lighter)" stroke="var(--pitch-secondary-light)" strokeWidth="1" />
+      <text x="560" y="151" textAnchor="middle" fill="var(--pitch-secondary-darker)" fontSize="10" fontWeight="600">
+        AWS Bedrock — Claude 3.7 Sonnet (extended thinking + tool use)
       </text>
 
-      <rect x="24" y="108" width="140" height="56" rx="6" fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-300)" strokeWidth="2" />
-      <text x="94" y="134" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="13" fontWeight="600">
-        CLI / cron
-      </text>
-      <text x="94" y="152" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="11">
-        modernize *
-      </text>
+      {/* ── BOTTOM ROW: Backlog + GitHub ── */}
+      <rect x="384" y="192" width="148" height="104" rx="8"
+        fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-400)" strokeWidth="1.5" />
+      <text x="458" y="220" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="11" fontWeight="700">Backlog (disk)</text>
+      <text x="458" y="238" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="9">backlog.json</text>
+      <text x="458" y="254" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="9">worker_runs.jsonl</text>
+      <text x="458" y="270" textAnchor="middle" fill="var(--pitch-icon)" fontSize="8">content-hash dedup</text>
+      <text x="458" y="284" textAnchor="middle" fill="var(--pitch-icon)" fontSize="8">per-task run history</text>
 
-      {/* API */}
-      <rect x="220" y="60" width="160" height="88" rx="8" fill="var(--pitch-primary-lighter)" stroke="var(--pitch-primary-main)" strokeWidth="2" />
-      <text x="300" y="92" textAnchor="middle" fill="var(--pitch-primary-darker)" fontSize="14" fontWeight="700">
-        FastAPI
-      </text>
-      <text x="300" y="112" textAnchor="middle" fill="var(--pitch-primary-dark)" fontSize="11">
-        web_server.py
-      </text>
-      <text x="300" y="130" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">
-        /api/dashboard
-      </text>
+      <rect x="548" y="192" width="188" height="104" rx="8"
+        fill="url(#pitchBoxGrad)" stroke="var(--pitch-secondary-light)" strokeWidth="1.5" />
+      <text x="642" y="220" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="11" fontWeight="700">GitHub</text>
+      <text x="642" y="238" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="9">Feature branch per task</text>
+      <text x="642" y="254" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="9">PR with diff + checklist</text>
+      <text x="642" y="270" textAnchor="middle" fill="var(--pitch-secondary-darker)" fontSize="9" fontWeight="600">Human review required</text>
+      <text x="642" y="286" textAnchor="middle" fill="var(--pitch-icon)" fontSize="8">never auto-merged</text>
 
-      {/* LangGraph */}
-      <rect x="436" y="24" width="260" height="100" rx="8" fill="url(#pitchBoxGrad)" stroke="var(--pitch-primary-light)" strokeWidth="2" />
-      <text x="566" y="52" textAnchor="middle" fill="var(--pitch-primary-darker)" fontSize="14" fontWeight="700">
-        LangGraph
-      </text>
-      <text x="566" y="72" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="11">
-        Discovery · Worker
-      </text>
-      <text x="566" y="92" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">
-        Analyst → Architect → Engineer
-      </text>
-      <text x="566" y="110" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">
-        Bedrock (optional LLM steps)
-      </text>
-
-      {/* Stores */}
-      <rect x="436" y="148" width="120" height="100" rx="8" fill="url(#pitchBoxGrad)" stroke="var(--pitch-grey-400)" strokeWidth="2" />
-      <text x="496" y="182" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="12" fontWeight="600">
-        Backlog
-      </text>
-      <text x="496" y="202" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">
-        backlog.json
-      </text>
-      <text x="496" y="222" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">
-        worker_runs.jsonl
-      </text>
-
-      <rect x="576" y="148" width="120" height="100" rx="8" fill="url(#pitchBoxGrad)" stroke="var(--pitch-secondary-light)" strokeWidth="2" />
-      <text x="636" y="182" textAnchor="middle" fill="var(--pitch-text-primary)" fontSize="12" fontWeight="600">
-        GitHub
-      </text>
-      <text x="636" y="202" textAnchor="middle" fill="var(--pitch-text-secondary)" fontSize="10">
-        Branch / PR
-      </text>
-
-      {/* Connectors */}
-      <path d="M 164 60 L 210 60 L 210 104 L 220 104" fill="none" stroke="var(--pitch-primary-light)" strokeWidth="2" />
-      <path d="M 164 136 L 200 136 L 200 120 L 220 120" fill="none" stroke="var(--pitch-primary-light)" strokeWidth="2" />
-      <path d="M 380 104 L 408 104 L 408 74 L 436 74" fill="none" stroke="var(--pitch-primary-main)" strokeWidth="2" />
-      <path d="M 380 120 L 420 120 L 420 198 L 436 198" fill="none" stroke="var(--pitch-grey-500)" strokeWidth="2" />
-      <path d="M 556 124 L 576 124" fill="none" stroke="var(--pitch-grey-400)" strokeWidth="2" />
+      {/* ── Connectors ── */}
+      {/* Dashboard → FastAPI */}
+      <path d="M 144 54 L 192 90" fill="none" stroke="var(--pitch-grey-400)" strokeWidth="1.5" markerEnd="url(#arrowHead)" />
+      {/* CLI → FastAPI */}
+      <path d="M 144 126 L 192 106" fill="none" stroke="var(--pitch-grey-400)" strokeWidth="1.5" markerEnd="url(#arrowHead)" />
+      {/* FastAPI → LangGraph */}
+      <path d="M 336 90 L 384 90" fill="none" stroke="var(--pitch-primary-main)" strokeWidth="2" markerEnd="url(#arrowBlue)" />
+      {/* LangGraph → Backlog */}
+      <path d="M 458 170 L 458 192" fill="none" stroke="var(--pitch-grey-400)" strokeWidth="1.5" markerEnd="url(#arrowHead)" />
+      {/* LangGraph → GitHub */}
+      <path d="M 692 170 L 692 192" fill="none" stroke="var(--pitch-secondary-main)" strokeWidth="1.5" markerEnd="url(#arrowHead)" />
+      {/* FastAPI → Backlog (read) */}
+      <path d="M 264 128 L 264 240 L 384 240" fill="none" stroke="var(--pitch-grey-300)" strokeWidth="1.2" strokeDasharray="4 3" markerEnd="url(#arrowHead)" />
     </svg>
   )
 }

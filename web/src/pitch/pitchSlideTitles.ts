@@ -5,11 +5,11 @@ export function pitchSlideTitle(index: number): string {
   const id = PITCH_SLIDE_IDS[clampSlideIndex(index, PITCH_SLIDE_IDS.length)] ?? 'intro'
   const titles: Record<(typeof PITCH_SLIDE_IDS)[number], string> = {
     intro: PITCH_FIRST_SLIDE_TITLE,
-    team: 'Team',
+    team: 'How it works',
     problem: 'Problem',
     solution: 'Solution',
     architecture: 'Architecture',
-    roi: 'Why this / ROI',
+    roi: 'ROI — before vs after',
     cta: 'Try the dashboard',
   }
   return titles[id] ?? 'Legacy Modernizer'

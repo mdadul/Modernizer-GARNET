@@ -6,8 +6,8 @@ import { PitchDeck } from '@/pitch/PitchDeck'
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<AppShell />} />
-      <Route path="/pitch" element={<PitchDeck />} />
+      <Route path="/" element={<PitchDeck />} />
+      <Route path="/dashboard" element={<AppShell />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
