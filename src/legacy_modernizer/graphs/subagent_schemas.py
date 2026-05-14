@@ -71,6 +71,15 @@ class EngineerOutputPayload(BaseModel):
 
     file_changes: list[EngineerFileChange] = Field(default_factory=list)
     summary: str = ""
+    confidence: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Self-assessed confidence 0-1: 1.0=fully correct, ≥0.7=mostly done, "
+            "<0.5=partial implementation requiring human review."
+        ),
+    )
 
 
 def parse_analyst_report(data: dict[str, Any]) -> AnalystReportPayload:
@@ -103,6 +112,12 @@ def parse_engineer_output(data: dict[str, Any]) -> EngineerOutputPayload:
             if not isinstance(content, str) or not content.strip():
                 continue
             rows.append({"path": item["path"], "content": content})
+    raw_conf = data.get("confidence")
+    try:
+        confidence = float(raw_conf) if raw_conf is not None else 0.0
+    except (TypeError, ValueError):
+        confidence = 0.0
+    confidence = max(0.0, min(1.0, confidence))
     return EngineerOutputPayload.model_validate(
-        {"file_changes": rows, "summary": data.get("summary", "")}
+        {"file_changes": rows, "summary": data.get("summary", ""), "confidence": confidence}
     )

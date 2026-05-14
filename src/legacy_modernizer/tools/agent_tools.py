@@ -41,6 +41,23 @@ _ALLOWED_LINTER_EXECUTABLES = frozenset([
     "shellcheck", "hadolint", "yamllint", "jsonlint", "xmllint",
 ])
 
+_ALLOWED_TEST_EXECUTABLES = frozenset([
+    # Python
+    "pytest", "python", "python3",
+    # PHP
+    "php", "phpunit", "pest",
+    # JavaScript / TypeScript
+    "jest", "vitest", "mocha", "jasmine", "node", "npx", "yarn", "npm", "pnpm",
+    # Ruby
+    "rspec", "ruby", "minitest",
+    # Go
+    "go",
+    # Rust
+    "cargo",
+    # Generic
+    "make",
+])
+
 # ---------------------------------------------------------------------------
 # Input schemas (Pydantic) — what the LLM sees for each tool
 # ---------------------------------------------------------------------------
@@ -152,6 +169,21 @@ class RunLinterInput(BaseModel):
         )
     )
     timeout_sec: int = Field(default=30, description="Timeout in seconds (default 30, max 60).")
+
+
+class RunTestsInput(BaseModel):
+    command: str = Field(
+        description=(
+            "Test command to run (e.g. 'pytest tests/test_foo.py -v', "
+            "'php vendor/bin/phpunit tests/FooTest.php', "
+            "'npx jest src/__tests__/foo.test.ts', "
+            "'go test ./pkg/foo/...'). Must start with an allowed executable."
+        )
+    )
+    timeout_sec: int = Field(
+        default=60,
+        description="Timeout in seconds (default 60, max 120). Tests run longer than linters.",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -593,6 +625,49 @@ def _impl_run_linter(
         return f"[linter error: {exc}]"
 
 
+def _impl_run_tests(
+    command: str, timeout_sec: int, *, repo_root: Path, profile: RepoProfile  # noqa: ARG001
+) -> str:
+    command = command.strip()
+    timeout_sec = min(timeout_sec, 120)
+    if not command:
+        return "[error: command is required]"
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        return f"[error: could not parse command: {exc}]"
+    if not argv:
+        return "[error: empty command after parsing]"
+
+    executable = Path(argv[0]).name
+    if executable not in _ALLOWED_TEST_EXECUTABLES:
+        allowed = ", ".join(sorted(_ALLOWED_TEST_EXECUTABLES))
+        return (
+            f"[blocked: {executable!r} is not in the allowed test-runner list. "
+            f"Allowed: {allowed}]"
+        )
+    try:
+        result = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            cwd=str(repo_root),
+        )
+        output = (result.stdout + result.stderr).strip()
+        rc = result.returncode
+        status = "PASSED" if rc == 0 else f"FAILED (exit={rc})"
+        if not output:
+            return f"[tests {status}: no output]"
+        return f"[tests {status}]\n{output[:6000]}"
+    except FileNotFoundError:
+        return f"[error: executable {executable!r} not found on PATH]"
+    except subprocess.TimeoutExpired:
+        return f"[error: test run timed out after {timeout_sec}s]"
+    except Exception as exc:  # noqa: BLE001
+        return f"[test error: {exc}]"
+
+
 # ---------------------------------------------------------------------------
 # Individual tool factories — each closes over repo_root and profile
 # ---------------------------------------------------------------------------
@@ -707,6 +782,17 @@ def _make_run_linter_tool(repo_root: Path, profile: RepoProfile) -> BaseTool:
     return run_linter  # type: ignore[return-value]
 
 
+def _make_run_tests_tool(repo_root: Path, profile: RepoProfile) -> BaseTool:
+    @tool(args_schema=RunTestsInput)
+    def run_tests(command: str, timeout_sec: int = 60) -> str:
+        """Run an existing test suite command to verify code changes are correct. Use after
+        generating file_changes to confirm no regressions. Supports pytest, phpunit, jest,
+        vitest, mocha, rspec, go test, cargo test, and more. Timeout up to 120 seconds."""
+        return _impl_run_tests(command, timeout_sec, repo_root=repo_root, profile=profile)
+
+    return run_tests  # type: ignore[return-value]
+
+
 # ---------------------------------------------------------------------------
 # Tool group factories — return ready-to-use BaseTool lists
 # ---------------------------------------------------------------------------
@@ -726,7 +812,7 @@ def make_analysis_tools(repo_root: Path, profile: RepoProfile) -> list[BaseTool]
 
 
 def make_engineer_tools(repo_root: Path, profile: RepoProfile) -> list[BaseTool]:
-    """Tools for Engineer: read/search subset plus run_linter."""
+    """Tools for Engineer: read/search subset plus run_linter and run_tests."""
     return [
         _make_read_file_tool(repo_root, profile),
         _make_read_file_range_tool(repo_root, profile),
@@ -735,6 +821,7 @@ def make_engineer_tools(repo_root: Path, profile: RepoProfile) -> list[BaseTool]
         _make_find_symbol_tool(repo_root, profile),
         _make_find_imports_tool(repo_root, profile),
         _make_run_linter_tool(repo_root, profile),
+        _make_run_tests_tool(repo_root, profile),
     ]
 
 
@@ -754,3 +841,8 @@ def make_all_tools(repo_root: Path, profile: RepoProfile) -> list[BaseTool]:
 def execute_run_linter(command: str, timeout_sec: int, repo_root: Path, profile: RepoProfile) -> str:
     """Run a linter command directly (not through the tool loop)."""
     return _impl_run_linter(command, timeout_sec, repo_root=repo_root, profile=profile)
+
+
+def execute_run_tests(command: str, timeout_sec: int, repo_root: Path, profile: RepoProfile) -> str:
+    """Run a test command directly (not through the tool loop)."""
+    return _impl_run_tests(command, timeout_sec, repo_root=repo_root, profile=profile)

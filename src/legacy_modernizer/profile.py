@@ -33,6 +33,12 @@ are addressed and fix any gaps before the PR step."""
     use_builtin_tools: bool = False
     """Use Anthropic's native bash + text_editor tools for analysis agents \
 (planner/analyst/architect). Requires anthropic[bedrock] and AWS credentials."""
+    engineer_generate_tests: bool = False
+    """After engineering rounds, run a focused test-generation pass that creates or updates \
+test files for the changed code. Uses the same LLM with a test-focused system prompt."""
+    engineer_max_retry_empty: int = 1
+    """If the engineer produces an empty file_changes array (not an explicit skip), retry up \
+to this many times with a more directive prompt before giving up."""
 
 
 class RepoOperatorContextConfig(BaseModel):
