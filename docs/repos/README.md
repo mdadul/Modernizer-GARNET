@@ -10,4 +10,4 @@ Suggested sections:
 4. **Do / Don’t** — sharp rules (“never widen visibility of DB handles”, “no new globals”).
 5. **Risky areas** — auth, payments, migrations: extra review or block auto-merge.
 
-The `modernize governance` command concatenates these files into the generated checklist (truncated if extremely long). Keep each file focused so agents and humans can scan quickly.
+The **Governance** agent job (or **`POST /api/governance`**) concatenates these files into the generated checklist (truncated if extremely long). Keep each file focused so agents and humans can scan quickly.

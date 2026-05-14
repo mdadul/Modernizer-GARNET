@@ -5,17 +5,17 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4051BF] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-blue-600 text-white shadow hover:bg-blue-500',
-        secondary: 'bg-zinc-800 text-zinc-100 shadow-sm hover:bg-zinc-700',
+        default: 'bg-[#4051BF] text-white shadow hover:bg-[#3344A8]',
+        secondary: 'bg-[#F0F2F7] text-[#1A2332] shadow-sm hover:bg-[#E4E8F0]',
         outline:
-          'border border-zinc-700 bg-transparent shadow-sm hover:bg-zinc-800/80 text-zinc-100',
-        ghost: 'hover:bg-zinc-800/80 text-zinc-100',
-        destructive: 'bg-red-600 text-white shadow-sm hover:bg-red-500',
-        link: 'text-blue-400 underline-offset-4 hover:underline',
+          'border border-[#E4E8F0] bg-white text-[#1A2332] shadow-sm hover:bg-[#F7F8FA] hover:border-[#C9D0E3]',
+        ghost: 'text-[#4B5772] hover:bg-[#F0F2F7] hover:text-[#1A2332]',
+        destructive: 'bg-[#DC2626] text-white shadow-sm hover:bg-[#B91C1C]',
+        link: 'text-[#4051BF] underline-offset-4 hover:underline',
       },
       size: {
         default: 'h-9 px-4 py-2',

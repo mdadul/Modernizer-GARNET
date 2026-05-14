@@ -8,7 +8,6 @@ from typing import Any
 
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
-    invoke_llm_json,
     invoke_llm_json_with_tools,
     maybe_repair_llm_json,
 )
@@ -25,19 +24,29 @@ SYSTEM = """You are the Planner subagent for a legacy-code modernization pipelin
 Your job is to **map the full scope** of a modernization task BEFORE the Analyst makes a \
 risk decision. Use your tools aggressively to understand the codebase.
 
-## Process (follow these steps)
-1. Use `list_files` to understand the directory structure around the finding file.
-2. Use `read_file` to read the finding file and 1-2 closely related files.
-3. Use `find_imports` to discover which other files import or reference the affected symbol/module.
-4. Use `search_code` to find all usages of the legacy pattern across the repo.
-5. Synthesize: what is the true blast radius? What is the recommended approach?
+## Required tool sequence (do NOT skip steps)
+1. **`list_directory_tree`** — call this FIRST on the directory containing the finding file \
+and on the repo root. Understand the module layout before reading any file.
+2. **`read_file_range`** or **`read_file`** — read the finding file. Use `find_symbol` first \
+to locate the relevant function/class, then `read_file_range` to read just that section.
+3. **`find_imports`** — discover which other files import or reference the affected \
+symbol/module. This drives your blast-radius estimate.
+4. **`search_code`** — find ALL usages of the legacy pattern across the repo (no --max-count \
+limit). Review at least the first 30 matches before summarizing.
+5. **`find_symbol`** — if the finding involves a function or class, find its definition \
+site(s) to understand the full interface.
+6. Synthesize: what is the true blast radius? What is the recommended approach?
+7. Reconcile with **Modernization targets** and **Profile validation** in the user message — \
+your `recommended_approach` and `risk_areas` must not contradict migration hints, \
+`avoid_in_fix`, or listed validation commands.
 
 ## Output format
 Output a single JSON object (raw JSON only, no markdown fences):
-- scope_summary (string): what files are actually affected and why
+- scope_summary (string): what files are actually affected and why, with concrete file counts
 - related_files (array of strings): repo-relative paths you read or found relevant
 - dependency_chain (array of strings): ordered chain from finding file to top-level callers
-- risk_areas (array of strings): specific concerns to flag for the Analyst
+- risk_areas (array of strings): specific concerns for the Analyst (name blast-radius drivers, \
+critical-path keywords, and any validation/test gaps you observed)
 - recommended_approach (string): high-level modernization strategy based on what you found
 """
 

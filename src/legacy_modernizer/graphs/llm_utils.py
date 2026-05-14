@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from langsmith import traceable
+
 from legacy_modernizer.graphs.json_response import parse_llm_json_object
 from legacy_modernizer.integrations.bedrock_client import BedrockClient
 from legacy_modernizer.profile import RepoProfile
@@ -94,6 +96,7 @@ def invoke_llm_json(
         return {"_error": str(e)}
 
 
+@traceable(name="invoke_llm_with_tools")
 def invoke_llm_with_tools(
     profile: RepoProfile,
     user_prompt: str,
@@ -116,7 +119,9 @@ def invoke_llm_with_tools(
     if not tools:
         return invoke_llm_text(profile, user_prompt, system_prompt=system_prompt)
 
-    effective_rounds = max_rounds if max_rounds is not None else profile.subagents.max_tool_calls_per_agent
+    effective_rounds = (
+        max_rounds if max_rounds is not None else profile.subagents.max_tool_calls_per_agent
+    )
     executor = ToolExecutor(repo_root=repo_root, profile=profile)
 
     try:
@@ -137,6 +142,7 @@ def invoke_llm_with_tools(
         return invoke_llm_text(profile, user_prompt, system_prompt=system_prompt)
 
 
+@traceable(name="invoke_llm_json_with_tools")
 def invoke_llm_json_with_tools(
     profile: RepoProfile,
     user_prompt: str,

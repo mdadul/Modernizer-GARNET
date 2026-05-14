@@ -15,7 +15,6 @@ from legacy_modernizer.graphs.llm_utils import (
     maybe_repair_llm_json,
 )
 from legacy_modernizer.graphs.repo_prefetch import build_engineer_prefetch_block
-from legacy_modernizer.tools.agent_tools import ENGINEER_TOOL_SCHEMAS
 from legacy_modernizer.graphs.subagent_schemas import (
     engineer_changes_as_dicts,
     parse_engineer_output,
@@ -25,9 +24,9 @@ from legacy_modernizer.graphs.subagents.modernization_context import (
     build_modernization_context,
     engineer_modernization_system_suffix,
 )
-from legacy_modernizer.tools.agent_tools import execute_run_linter
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.guardrails import GuardrailError, assert_write_path_allowed
+from legacy_modernizer.tools.agent_tools import ENGINEER_TOOL_SCHEMAS, execute_run_linter
 
 logger = logging.getLogger(__name__)
 
@@ -47,23 +46,44 @@ related files before writing your final output.
 - Preserve all public method signatures unless the Architect plan explicitly says otherwise.
 - Do not add TODO comments — either implement it or leave the existing code unchanged.
 - Resolve any linter feedback (if provided in context) before finalizing.
+- Align changes with **Profile validation** commands in the user context when present; \
+the Architect `test_strategy` is your verification intent — do not introduce patterns that \
+would obviously fail those checks.
 """
 
 SYSTEM_SIMPLE = """You are a cautious refactoring assistant. Respond ONLY with a single JSON \
 object with keys `file_changes` (array of {path, content}) and `summary` (string).
 Each `content` must be the full new file text for that path. Preserve behavior unless told \
-otherwise. Use read_file or search_code if you need to verify how code is used before changing it.
+otherwise.
+
+## Required tool usage before writing file_changes
+1. Use `list_directory_tree` to orient yourself in the module.
+2. Use `find_symbol` to locate the definition you are changing, then `read_file_range` to read \
+   only the relevant section (do not read entire large files).
+3. Use `search_code` to verify you are not missing other call sites.
+4. Use `run_linter` after producing each file change to validate syntax.
 """ + _JSON_DISCIPLINE
 
-SYSTEM_TEAM = """You are the Engineer coding agent. Implement the Architect's plan and respect \
-Analyst risk notes and `go_recommendation`.
+SYSTEM_TEAM = """You are the Engineer coding agent. Implement the Architect's plan precisely.
+Respect Analyst risk notes and `go_recommendation`.
 Respond ONLY with a single JSON object with keys `file_changes` (array of {path, content}) and \
 `summary` (string).
-Each `content` must be the complete new file body for that path. Stay within the Architect's \
-`files_to_touch` list plus the primary finding file unless the plan explicitly requires a new path.
-Match existing project style (imports, types, formatting) visible in the supplied file context.
-Use read_file to look up related files you need during implementation. Use search_code to find \
-how a symbol is used. Use run_linter to validate syntax before finalizing.
+Each `content` must be the complete new file body for that path.
+
+## Scope rules
+- Stay within the Architect's `files_to_touch` list plus the primary finding file.
+- Do NOT add files outside this scope unless the plan explicitly names them.
+- Follow `subtasks` in order. Reflect any skipped step in `summary` with reason.
+
+## Required tool usage before writing file_changes
+1. **`list_directory_tree`** — understand the directory layout first.
+2. **`find_symbol`** — locate the definition of every function/class you plan to change.
+3. **`read_file_range`** — read the exact line range for each file you will modify (not \
+   the whole file unless it is small). Read related files for style/import conventions.
+4. **`search_code`** — confirm you have found all usages that need updating.
+5. **`run_linter`** — validate each file change before finalizing.
+
+Match existing project style (imports, types, formatting) from the files you read.
 """ + _JSON_DISCIPLINE
 
 
@@ -238,7 +258,11 @@ def _invoke_engineer_round(
         )
     st = subtask_hint.strip()
     sub_block = f"\n\n## Current focus\n{st}\n" if st else ""
-    linter_block = f"\n\n## Linter feedback from previous round (must resolve)\n{linter_feedback}\n" if linter_feedback else ""
+    linter_block = (
+        f"\n\n## Linter feedback from previous round (must resolve)\n{linter_feedback}\n"
+        if linter_feedback
+        else ""
+    )
 
     user = f"""Implement the following for pattern `{finding.pattern_id}`.
 
@@ -376,7 +400,11 @@ def run_engineer(
                 if out.get("summary"):
                     summaries.append(str(out["summary"]))
                 # Run linter on any new file changes and feed back to next round
-                linter_fb = _collect_linter_feedback(out.get("file_changes") or [], repo_root, profile)
+                linter_fb = _collect_linter_feedback(
+                    out.get("file_changes") or [],
+                    repo_root,
+                    profile,
+                )
             merged_changes = [{"path": p, "content": c} for p, c in merged.items()]
             summary = "\n---\n".join(summaries) if summaries else ""
         else:

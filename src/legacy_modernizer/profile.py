@@ -265,6 +265,15 @@ class PersistenceConfig(BaseModel):
     runs_log_path: str = "data/processed/worker_runs.jsonl"
 
 
+class OrchestrationConfig(BaseModel):
+    """Macro agent rate limits (None = unlimited). Counters live in dashboard store per repo."""
+
+    max_discover_runs_per_day: int | None = None
+    max_discover_runs_per_week: int | None = None
+    max_worker_tasks_per_day: int | None = None
+    max_pr_review_cycles_per_day: int | None = None
+
+
 class Policies(BaseModel):
     tasks_per_invocation: int = 1
     dry_run: bool = False
@@ -306,6 +315,10 @@ class RepoProfile(BaseModel):
     guardrails: GuardrailsConfig = Field(default_factory=GuardrailsConfig)
     modernization: ModernizationConfig = Field(default_factory=ModernizationConfig)
     slack: SlackIntegration = Field(default_factory=SlackIntegration)
+    orchestration: OrchestrationConfig = Field(
+        default_factory=OrchestrationConfig,
+        description="Optional caps for discover/worker/pr-review jobs (dashboard counters).",
+    )
     repo_operator_context: RepoOperatorContextConfig = Field(
         default_factory=RepoOperatorContextConfig,
         description="Globs and caps for repo-local operator markdown injected into LLM prompts.",

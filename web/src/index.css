@@ -1,32 +1,51 @@
 @import 'tailwindcss';
 
 :root {
-  --bg: #F8F9FC;
+  /* Backgrounds */
+  --bg: #F7F8FA;
+  --bg-subtle: #F0F2F7;
   --surface: #FFFFFF;
-  --border: #E2E5EF;
-  --border-strong: #C8CDE0;
+  --surface-raised: #FFFFFF;
 
-  --text-primary: #454E6E;
-  --text-secondary: #6B7490;
-  --text-muted: #9AA3BE;
+  /* Borders */
+  --border: #E4E8F0;
+  --border-strong: #C9D0E3;
 
+  /* Text — higher contrast than before */
+  --text-primary: #1A2332;
+  --text-secondary: #4B5772;
+  --text-muted: #8A93B0;
+
+  /* Brand */
   --primary: #4051BF;
   --primary-hover: #3344A8;
   --primary-light: #EEF0FB;
   --primary-medium: #C7CCEE;
 
+  /* Accent */
   --secondary: #F16A22;
   --secondary-hover: #D95E1B;
   --secondary-light: #FEF0E7;
 
+  /* Semantic */
   --success: #16A34A;
   --success-light: #DCFCE7;
+  --success-border: #86EFAC;
   --error: #DC2626;
-  --error-light: #FEE2E2;
+  --error-light: #FEF2F2;
+  --error-border: #FCA5A5;
   --warning: #D97706;
-  --warning-light: #FEF3C7;
+  --warning-light: #FFFBEB;
+  --warning-border: #FDE68A;
   --info: #2563EB;
-  --info-light: #DBEAFE;
+  --info-light: #EFF6FF;
+  --info-border: #BFDBFE;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
@@ -44,8 +63,26 @@ body {
     Arial,
     sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
   min-height: 100vh;
+}
+
+/* Smooth scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 3px;
 }

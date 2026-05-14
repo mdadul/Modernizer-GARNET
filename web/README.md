@@ -15,7 +15,7 @@ If you use **Bun** and **`esbuild`’s postinstall** fails (for example `signal:
 
 ### Dashboard behavior
 
-- **Deep links:** `/?repo=<dashboard-repo-id>&tab=overview|patterns|analysis|board`. Unknown `tab` values fall back to `overview`; invalid or missing `repo` is corrected once the repo list loads (replace-state updates, no extra history entries).
+- **Deep links:** `/?repo=<dashboard-repo-id>&tab=overview|patterns|agent|analysis|board`. Unknown `tab` values fall back to `overview`; invalid or missing `repo` is corrected once the repo list loads (replace-state updates, no extra history entries).
 - **Feedback:** API mutations surface **Sonner** toasts; the root **error boundary** catches render errors with reload and “copy error”.
 - **Quality checks:** `npm run build`, `npm run lint`, `npm run test`.
 

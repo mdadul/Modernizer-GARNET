@@ -426,3 +426,64 @@ def test_backlog_task_detail_endpoint(dash_client: TestClient, tmp_path: Path) -
 
     missing = dash_client.get(f"/api/dashboard/repos/{rid}/backlog-tasks/{'0' * 32}")
     assert missing.status_code == 404
+
+
+def test_recover_stale_endpoint(dash_client: TestClient, tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from legacy_modernizer.backlog.models import BacklogEnvelope, BacklogTask, Finding
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    prof_src = Path(__file__).resolve().parent / "fixtures" / "profile_minimal.yaml"
+    prof = tmp_path / "profile.yaml"
+    shutil.copyfile(prof_src, prof)
+
+    backlog_dir = repo_dir / "data" / "processed"
+    backlog_dir.mkdir(parents=True)
+    backlog_path = backlog_dir / "backlog.json"
+    claimed = (datetime.now(UTC) - timedelta(hours=3)).isoformat()
+    f = Finding(
+        id="f1",
+        file_path="a.php",
+        line=1,
+        pattern_id="legacy_mysql_api",
+        snippet="x",
+        snippet_hash="h",
+        severity="warning",
+    )
+    tid = "a" * 32
+    task = BacklogTask(
+        task_id=tid,
+        status="in_progress",
+        pattern_id="legacy_mysql_api",
+        findings=[f],
+        content_hash="cc",
+        meta={"claimed_at": claimed},
+    )
+    env = BacklogEnvelope(tasks=[task])
+    backlog_path.write_text(env.model_dump_json(indent=2), encoding="utf-8")
+    runs_path = backlog_dir / "worker_runs.jsonl"
+    runs_path.write_text("", encoding="utf-8")
+
+    r = dash_client.post(
+        "/api/dashboard/repos",
+        json={
+            "name": "Recover test",
+            "repo_root": str(repo_dir),
+            "profile_path": str(prof),
+            "backlog_path": str(backlog_path),
+            "runs_log_path": str(runs_path),
+        },
+    )
+    assert r.status_code == 200
+    rid = r.json()["repo"]["id"]
+
+    rr = dash_client.post(
+        f"/api/dashboard/repos/{rid}/recover-stale",
+        json={"older_than_minutes": 90},
+    )
+    assert rr.status_code == 200
+    assert rr.json()["recovered_tasks"] == 1
+    data = json.loads(backlog_path.read_text(encoding="utf-8"))
+    assert data["tasks"][0]["status"] == "queued"
