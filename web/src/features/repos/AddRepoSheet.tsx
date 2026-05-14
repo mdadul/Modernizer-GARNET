@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderGit, Loader2, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 
 import { fetchJsonParsed } from '@/api/client'
-import { FromGitHubResponseSchema, RepoEnvelopeSchema, type StoredRepo } from '@/api/schemas'
+import { RepoEnvelopeSchema, type StoredRepo } from '@/api/schemas'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,6 +16,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
+import { useCloneJobStream } from './useCloneJobStream'
 
 type AddRepoSheetProps = {
   open: boolean
@@ -48,9 +49,26 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
   }
 
   const handleSheetOpenChange = (next: boolean) => {
-    if (!next) resetForm()
+    if (!next) {
+      resetForm()
+      resetClone()
+    }
     onOpenChange(next)
   }
+
+  const handleRepoReady = useCallback(
+    (repo: StoredRepo) => {
+      void qc.invalidateQueries({ queryKey: ['dashboard-repos'] })
+      toast.success(`Imported "${repo.name}" from GitHub`)
+      onRepoAdded(repo)
+      resetForm()
+      onOpenChange(false)
+    },
+    [qc, onRepoAdded, onOpenChange],
+  )
+
+  const { state: cloneState, startClone, reset: resetClone } = useCloneJobStream(handleRepoReady)
+  const isCloning = cloneState.status === 'starting' || cloneState.status === 'cloning'
 
   const createRepo = useMutation({
     mutationFn: () =>
@@ -80,31 +98,6 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
     },
   })
 
-  const fromGithub = useMutation({
-    mutationFn: () =>
-      fetchJsonParsed(
-        '/api/dashboard/repos/from-github',
-        FromGitHubResponseSchema,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            github_url: ghUrl.trim(),
-            display_name: ghDisplayName.trim() || null,
-            git_ref: ghRef.trim() || null,
-          }),
-        },
-      ),
-    onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: ['dashboard-repos'] })
-      toast.success(`Imported "${data.repo.name}" from GitHub`)
-      onRepoAdded(data.repo)
-      resetForm()
-      onOpenChange(false)
-    },
-    onError: (e) => {
-      toast.error(e instanceof Error ? e.message : 'GitHub import failed')
-    },
-  })
 
   return (
     <Sheet open={open} onOpenChange={handleSheetOpenChange}>
@@ -168,7 +161,8 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
                 onChange={(e) => setGhUrl(e.target.value)}
                 placeholder="https://github.com/org/repo"
                 autoComplete="off"
-                className="border-[#E2E5EF] bg-[#F8F9FC] text-[#454E6E] placeholder:text-[#C8CDE0] focus-visible:ring-[#4051BF]"
+                disabled={isCloning}
+                className="border-[#E2E5EF] bg-[#F8F9FC] text-[#454E6E] placeholder:text-[#C8CDE0] focus-visible:ring-[#4051BF] disabled:opacity-50"
               />
             </div>
             <div className="space-y-2">
@@ -180,7 +174,8 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
                 value={ghDisplayName}
                 onChange={(e) => setGhDisplayName(e.target.value)}
                 placeholder="Defaults to owner/repo"
-                className="border-[#E2E5EF] bg-[#F8F9FC] text-[#454E6E] placeholder:text-[#C8CDE0] focus-visible:ring-[#4051BF]"
+                disabled={isCloning}
+                className="border-[#E2E5EF] bg-[#F8F9FC] text-[#454E6E] placeholder:text-[#C8CDE0] focus-visible:ring-[#4051BF] disabled:opacity-50"
               />
             </div>
             <div className="space-y-2">
@@ -192,7 +187,8 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
                 value={ghRef}
                 onChange={(e) => setGhRef(e.target.value)}
                 placeholder="Uses GitHub default branch if empty"
-                className="border-[#E2E5EF] bg-[#F8F9FC] text-[#454E6E] placeholder:text-[#C8CDE0] focus-visible:ring-[#4051BF]"
+                disabled={isCloning}
+                className="border-[#E2E5EF] bg-[#F8F9FC] text-[#454E6E] placeholder:text-[#C8CDE0] focus-visible:ring-[#4051BF] disabled:opacity-50"
               />
             </div>
             <p className="rounded-lg border border-[#E2E5EF] bg-[#F8F9FC] p-3 text-xs leading-relaxed text-[#6B7490]">
@@ -202,15 +198,35 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
               <code className="text-[#4051BF]">github.repository</code>, backlog paths, and starter
               patterns from detected language (composer → PHP, package.json → JS, etc.).
             </p>
+
+            {/* Progress bar — visible while cloning */}
+            {isCloning && (
+              <div className="space-y-2 rounded-lg border border-[#E2E5EF] bg-[#F8F9FC] p-3">
+                <div className="flex items-center justify-between text-xs font-medium text-[#454E6E]">
+                  <span className="capitalize">{cloneState.phase.replace(/_/g, ' ')}</span>
+                  <span>{cloneState.pct}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#E2E5EF]">
+                  <div
+                    className="h-full rounded-full bg-[#4051BF] transition-all duration-300"
+                    style={{ width: `${cloneState.pct}%` }}
+                  />
+                </div>
+                {cloneState.message && (
+                  <p className="truncate text-xs text-[#6B7490]">{cloneState.message}</p>
+                )}
+              </div>
+            )}
+
             <Button
-              disabled={!ghUrl.trim() || fromGithub.isPending}
-              onClick={() => fromGithub.mutate()}
+              disabled={!ghUrl.trim() || isCloning}
+              onClick={() => void startClone({ githubUrl: ghUrl, displayName: ghDisplayName, gitRef: ghRef })}
               className="bg-[#4051BF] text-white hover:bg-[#3344A8]"
             >
-              {fromGithub.isPending ? (
+              {isCloning ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  Cloning and generating profile…
+                  Cloning…
                 </>
               ) : (
                 <>
@@ -219,9 +235,9 @@ export function AddRepoSheet({ open, onOpenChange, onRepoAdded }: AddRepoSheetPr
                 </>
               )}
             </Button>
-            {fromGithub.isError && (
+            {cloneState.status === 'failed' && cloneState.error && (
               <p className="rounded-lg border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-sm text-[#DC2626]">
-                {(fromGithub.error as Error).message}
+                {cloneState.error}
               </p>
             )}
           </div>
