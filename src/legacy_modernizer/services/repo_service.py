@@ -78,11 +78,6 @@ def patch_repo(repo_id: str, body: StoredRepoPatch) -> StoredRepo | None:
         resolve_allowed_path(body.backlog_path, must_exist=False)
     if body.runs_log_path is not None:
         resolve_allowed_path(body.runs_log_path, must_exist=False)
-    if body.pattern_doc_paths is not None:
-        for raw in body.pattern_doc_paths:
-            p = (raw or "").strip()
-            if p:
-                resolve_allowed_path(p, must_exist=False)
     patch = body.model_dump(exclude_unset=True)
     for key in ("repo_root", "profile_path", "backlog_path", "runs_log_path"):
         if key in patch and patch[key] is not None:

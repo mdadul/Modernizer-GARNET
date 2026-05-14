@@ -36,7 +36,6 @@ def test_resolve_repo_entry_relative_paths(tmp_path: Path) -> None:
                         "enabled": True,
                         "repo_root": "checkout",
                         "profile": "profiles/p.yaml",
-                        "pattern_docs": [],
                     }
                 ],
             }

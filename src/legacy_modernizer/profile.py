@@ -56,7 +56,6 @@ class GuardrailsConfig(BaseModel):
     discovery_max_findings_per_llm_batch: int = 72
     """Max findings sent to discovery refinement in one Bedrock call."""
     discovery_snippet_chars: int = 240
-    pattern_doc_max_chars_per_file: int = 10_000
     intent_discovery_max_tasks: int = 20
     """Max findings the IntentDiscoveryAgent may return (LLM ranks by importance)."""
     intent_discovery_max_tool_calls: int = 30
