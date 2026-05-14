@@ -65,11 +65,35 @@ def run_bounded_rg(
     return out
 
 
+def _find_test_file(repo_root: Path, rel_path: str) -> Path | None:
+    """Heuristically locate the test file for a source file."""
+    stem = Path(rel_path).stem
+    parent = Path(rel_path).parent
+    suffix = Path(rel_path).suffix
+    candidates = [
+        # Python
+        repo_root / "tests" / f"test_{stem}.py",
+        repo_root / parent / f"test_{stem}.py",
+        repo_root / parent / f"{stem}_test.py",
+        repo_root / "tests" / parent / f"test_{stem}.py",
+        # PHP
+        repo_root / "tests" / f"{stem}Test.php",
+        repo_root / "tests" / parent / f"{stem}Test.php",
+        # TypeScript / JavaScript
+        repo_root / parent / f"{stem}.test{suffix}",
+        repo_root / parent / f"{stem}.spec{suffix}",
+        repo_root / "__tests__" / f"{stem}.test{suffix}",
+    ]
+    return next((p for p in candidates if p.exists()), None)
+
+
 def build_engineer_prefetch_block(
     profile: RepoProfile,
     repo_root: Path,
     architect_paths: list[str],
     snippet: str,
+    *,
+    finding_rel: str | None = None,
 ) -> str:
     """Return markdown-ish text for the Engineer user prompt; respects tool call budget."""
     budget = max(1, profile.guardrails.max_tool_calls_per_task)
@@ -113,6 +137,26 @@ def build_engineer_prefetch_block(
         )
         if rg_out.strip():
             add_block(f"rg `{tok}` (first hits)", rg_out)
+
+    # Fetch up to 2 test files (finding file first, then architect files)
+    test_candidates = ([finding_rel] if finding_rel else []) + list(architect_paths[:8])
+    test_files_added = 0
+    for rel in test_candidates:
+        if test_files_added >= 2 or calls >= budget:
+            break
+        test_path = _find_test_file(repo_root, rel)
+        if test_path is None:
+            continue
+        test_rel = str(test_path.relative_to(repo_root))
+        if any(f"File `{test_rel}`" in p for p in parts):
+            continue
+        try:
+            body = read_repo_file_for_agent(profile, repo_root, test_rel)
+        except Exception as e:  # noqa: BLE001
+            logger.debug("prefetch skip test %s: %s", test_rel, e)
+            continue
+        add_block(f"Related tests `{test_rel}`", body[:4000])
+        test_files_added += 1
 
     if not parts:
         return ""

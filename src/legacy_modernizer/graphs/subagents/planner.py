@@ -87,8 +87,16 @@ def run_planner(
     mod = build_modernization_context(profile, repo_root, finding.pattern_id, dry_run=dry_run)
 
     caller_sample = "\n".join(impact.callers[:30])
-    user = f"""Map the full scope of this modernization task.
+    task_intent = ""
+    if task.description:
+        task_intent = f"\n## Task intent\n{task.description}\n"
+        if task.implementation_notes:
+            task_intent += "Implementation notes:\n" + "\n".join(
+                f"- {n}" for n in task.implementation_notes
+            ) + "\n"
 
+    user = f"""Map the full scope of this modernization task.
+{task_intent}
 Finding:
 - file: {finding.file_path}
 - line: {finding.line}

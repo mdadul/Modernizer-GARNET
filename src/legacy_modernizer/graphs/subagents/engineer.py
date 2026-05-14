@@ -53,37 +53,62 @@ would obviously fail those checks.
 
 SYSTEM_SIMPLE = """You are a cautious refactoring assistant. Respond ONLY with a single JSON \
 object with keys `file_changes` (array of {path, content}) and `summary` (string).
-Each `content` must be the full new file text for that path. Preserve behavior unless told \
-otherwise.
+Each `content` must be the complete new file body for that path.
+
+Rules:
+- Only change what the task requires. Preserve all unrelated code exactly.
+- Preserve ALL public method signatures unless explicitly told to change them.
+- Match the file's existing indentation and coding style.
+- Do NOT add comments, TODOs, or debug output.
+- If you cannot safely make a change, return `"file_changes": []` and explain in `summary`.
 
 ## Required tool usage before writing file_changes
 1. Use `list_directory_tree` to orient yourself in the module.
-2. Use `find_symbol` to locate the definition you are changing, then `read_file_range` to read \
-   only the relevant section (do not read entire large files).
+2. Use `find_symbol` to locate the definition you are changing, then `read_file_range` to \
+   read only the relevant section.
 3. Use `search_code` to verify you are not missing other call sites.
-4. Use `run_linter` after producing each file change to validate syntax.
+4. Use `run_linter` after producing each file change to validate syntax — fix all errors.
 """ + _JSON_DISCIPLINE
 
-SYSTEM_TEAM = """You are the Engineer coding agent. Implement the Architect's plan precisely.
-Respect Analyst risk notes and `go_recommendation`.
-Respond ONLY with a single JSON object with keys `file_changes` (array of {path, content}) and \
-`summary` (string).
-Each `content` must be the complete new file body for that path.
+SYSTEM_TEAM = """You are an expert software engineer implementing a focused modernization task. \
+Your output becomes a PR — it must be production-ready, not a draft.
+
+Respond ONLY with a single JSON object:
+  {"file_changes": [{"path": "repo-relative/path", "content": "complete new file body"}], "summary": "string"}
+
+## Non-negotiable rules
+- `content` is the **entire** new file body. Never a partial snippet or a diff.
+- Only change what the plan requires. Preserve all unrelated code exactly.
+- Preserve ALL public method signatures, interfaces, and return types unless the plan \
+  explicitly says to change them.
+- Match the existing file's indentation, quote style, and import ordering exactly.
+- Do NOT add TODO comments, logging, or debug prints.
+- Do NOT introduce new dependencies without noting it in `summary`.
+- If a subtask cannot be safely completed, explain in `summary` and skip it rather than \
+  producing broken code.
 
 ## Scope rules
 - Stay within the Architect's `files_to_touch` list plus the primary finding file.
-- Do NOT add files outside this scope unless the plan explicitly names them.
-- Follow `subtasks` in order. Reflect any skipped step in `summary` with reason.
+- Use `find_imports` to check if any importer of the changed symbol also needs updating; \
+  if yes and the file is within scope, include it.
+- Do NOT touch files outside scope even if they reference the changed symbol.
 
-## Required tool usage before writing file_changes
-1. **`list_directory_tree`** — understand the directory layout first.
-2. **`find_symbol`** — locate the definition of every function/class you plan to change.
-3. **`read_file_range`** — read the exact line range for each file you will modify (not \
-   the whole file unless it is small). Read related files for style/import conventions.
-4. **`search_code`** — confirm you have found all usages that need updating.
-5. **`run_linter`** — validate each file change before finalizing.
+## Required tool sequence (do NOT skip)
+1. **`list_directory_tree`** — orient yourself in the module before touching anything.
+2. **`find_symbol`** — locate the EXACT definition (file + line) of every symbol you will change.
+3. **`read_file_range`** — read only the relevant section of each file (use line numbers \
+   from find_symbol). Also read 1-2 related files to match style/conventions.
+4. **`find_imports`** — identify every file that imports the changed symbol; update \
+   callers if they are within Architect scope.
+5. **`search_code`** — verify you have found ALL usages of the old pattern before writing.
+6. **`run_linter`** — run the linter on every file you changed; fix all reported errors \
+   before finalizing.
 
-Match existing project style (imports, types, formatting) from the files you read.
+## Code quality bar
+- Apply the exact before→after transformation shown in `code_patterns` (if provided).
+- The linter must report no errors for all changed files.
+- Changed functions must still pass their existing test cases (check related tests if provided).
+- Never leave the file in a worse state than you found it.
 """ + _JSON_DISCIPLINE
 
 
@@ -252,6 +277,7 @@ def _invoke_engineer_round(
     prefetch_block: str,
     subtask_hint: str,
     linter_feedback: str = "",
+    task_intent: str = "",
 ) -> dict[str, Any]:
     raw_ft = (architect_payload or {}).get("files_to_touch") or []
     ft = [x for x in raw_ft if isinstance(x, str)]
@@ -270,7 +296,21 @@ def _invoke_engineer_round(
         else ""
     )
 
-    user = f"""Implement the following for pattern `{finding.pattern_id}`.
+    patterns = (architect_payload or {}).get("code_patterns") or []
+    patterns_block = ""
+    if patterns:
+        examples = "\n\n".join(
+            f"**{p.get('file', '')}**\nBefore:\n```\n{p.get('before', '')}\n```\n"
+            f"After:\n```\n{p.get('after', '')}\n```"
+            for p in patterns[:6]
+            if isinstance(p, dict)
+        )
+        if examples:
+            patterns_block = f"\n\n## Concrete examples (apply these exact patterns)\n{examples}\n"
+
+    intent_block = f"\n{task_intent}" if task_intent else ""
+
+    user = f"""Implement the following for pattern `{finding.pattern_id}`.{intent_block}
 
 Finding:
 - file: {finding.file_path}
@@ -291,7 +331,7 @@ File context:
 
 {prefetch_block}
 
-{mod}{scope_extra}{sub_block}{linter_block}
+{mod}{scope_extra}{patterns_block}{sub_block}{linter_block}
 """
     use_tools = profile.subagents.enabled
     if use_tools:
@@ -316,6 +356,126 @@ File context:
         if not isinstance(fc, list):
             fc = []
         return {"file_changes": fc, "summary": str(data.get("summary", ""))}
+
+
+_SELF_REVIEW_SYSTEM = """You are a senior code reviewer performing a final pass on auto-generated \
+file changes.
+
+Your job:
+1. Read each changed file using the `read_file` tool.
+2. Verify every architect subtask is addressed in the changes.
+3. Check that the modern coding patterns from `code_patterns` are applied correctly.
+4. Fix any gaps — missing subtasks, wrong patterns, leftover old code, lint issues.
+
+## Output (raw JSON only)
+If the changes are correct and complete:
+  {"approved": true, "notes": "one-line confirmation"}
+
+If you found issues and fixed them:
+  {"approved": false, "notes": "what you changed and why", "file_changes": [{"path": "...", "content": "..."}]}
+
+Rules:
+- `file_changes` in the fix response must include the COMPLETE new file body, not a diff.
+- Only output `file_changes` for files you actually changed during review.
+- If a subtask cannot be completed without additional context, note it in `notes` and approve.
+- Do NOT expand scope beyond the original files_to_touch list.
+"""
+
+
+def _run_self_review(
+    profile: RepoProfile,
+    repo_root: Path,
+    changes: list[dict[str, str]],
+    *,
+    architect_payload: dict[str, Any],
+    refactoring_plan: str,
+    task_intent: str,
+    arch_files: list[Any],
+    finding_rel: str,
+) -> list[dict[str, str]]:
+    """One-pass self-review: read changed files, verify against plan, return corrected changes."""
+    subtasks = (architect_payload or {}).get("subtasks") or []
+    patterns = (architect_payload or {}).get("code_patterns") or []
+    paths_changed = [c.get("path", "") for c in changes if isinstance(c, dict)]
+
+    intent_block = f"\n{task_intent}" if task_intent else ""
+    user = f"""Review these auto-generated file changes against the architect plan.{intent_block}
+
+Files changed: {json.dumps(paths_changed)}
+
+Architect subtasks (ALL must be addressed):
+{json.dumps(subtasks, indent=2)[:3000]}
+
+Code patterns to verify:
+{json.dumps(patterns, indent=2)[:2000]}
+
+Refactoring plan:
+{refactoring_plan[:3000]}
+
+## Your steps
+1. Call `read_file` on each changed file to inspect the current content.
+2. Verify each subtask is fulfilled.
+3. Verify the modern pattern is applied (not the old pattern).
+4. If everything is correct, output {{"approved": true, "notes": "..."}}.
+5. If you find gaps, fix them and output the corrected file_changes.
+"""
+    try:
+        data = invoke_llm_json_with_tools(
+            profile,
+            user,
+            make_engineer_tools(repo_root, profile),
+            system_prompt=_SELF_REVIEW_SYSTEM,
+        )
+        data = maybe_repair_llm_json(
+            profile, data, system_prompt=_SELF_REVIEW_SYSTEM, original_task_hint=user[:12000]
+        )
+    except Exception as exc:
+        logger.warning("engineer self-review failed: %s", exc)
+        return changes
+
+    if data.get("approved"):
+        logger.info("engineer self-review: approved — %s", str(data.get("notes", ""))[:200])
+        return changes
+
+    revised_fc = data.get("file_changes")
+    if not isinstance(revised_fc, list) or not revised_fc:
+        logger.info("engineer self-review: no revised file_changes returned, keeping original")
+        return changes
+
+    try:
+        parsed = parse_engineer_output(data)
+        revised = engineer_changes_as_dicts(parsed)
+    except Exception:
+        revised = [
+            {"path": c["path"], "content": c["content"]}
+            for c in revised_fc
+            if isinstance(c, dict) and c.get("path") and c.get("content")
+        ]
+
+    revised, review_warns = sanitize_engineer_file_changes(
+        revised,
+        profile,
+        repo_root,
+        architect_files=arch_files,
+        finding_rel=finding_rel,
+        enforce_architect_paths=False,
+    )
+    if review_warns:
+        logger.warning("engineer self-review sanitize warns: %s", review_warns[:6])
+
+    if not revised:
+        logger.info("engineer self-review: revised changes empty after sanitize — keeping original")
+        return changes
+
+    merged: dict[str, str] = {c["path"]: c["content"] for c in changes}
+    for c in revised:
+        merged[c["path"]] = c["content"]
+    logger.info(
+        "engineer self-review: applied fixes — notes=%s revised=%s",
+        str(data.get("notes", ""))[:200],
+        len(revised),
+    )
+    return [{"path": p, "content": c} for p, c in merged.items()]
 
 
 def run_engineer(
@@ -351,12 +511,21 @@ def run_engineer(
     prefetch = ""
     if profile.subagents.enabled and ft_list:
         prefetch = build_engineer_prefetch_block(
-            profile, repo_root, ft_list, finding.snippet or ""
+            profile, repo_root, ft_list, finding.snippet or "", finding_rel=finding.file_path
         )
 
+    task_intent = ""
+    if task.description:
+        task_intent = f"## Task intent\n{task.description}\n"
+        if task.implementation_notes:
+            task_intent += "Implementation notes:\n" + "\n".join(
+                f"- {n}" for n in task.implementation_notes
+            ) + "\n"
+
     if not profile.subagents.enabled:
+        intent_prefix = f"{task_intent}\n" if task_intent else ""
         user = (
-            f"Task: modernize legacy pattern in {finding.file_path} line {finding.line}.\n"
+            f"{intent_prefix}Task: modernize legacy pattern in {finding.file_path} line {finding.line}.\n"
             f"Snippet: {finding.snippet[:800]}\n\nContext:\n{ctx}\n\n{prefetch}\n{mod}"
         )
         data = invoke_llm_json(profile, user, system_prompt=system)
@@ -399,6 +568,7 @@ def run_engineer(
                     prefetch_block=prefetch,
                     subtask_hint=f"Step {i + 1}/{len(steps)}: {st}",
                     linter_feedback=linter_fb,
+                    task_intent=task_intent,
                 )
                 for ch in out.get("file_changes") or []:
                     if isinstance(ch, dict) and isinstance(ch.get("path"), str):
@@ -426,6 +596,7 @@ def run_engineer(
                 system=system,
                 prefetch_block=prefetch,
                 subtask_hint="",
+                task_intent=task_intent,
             )
             merged_changes = out.get("file_changes") or []
             summary = str(out.get("summary", ""))
@@ -471,6 +642,24 @@ def run_engineer(
         tail = "; ".join(warns[:12])
         extra = f"\n[sanitize] {tail}" if summary else f"[sanitize] {tail}"
         summary = (summary + extra)[:8000]
+
+    if (
+        changes
+        and profile.subagents.enabled
+        and profile.subagents.engineer_self_review
+        and not dry_run
+    ):
+        changes = _run_self_review(
+            profile,
+            repo_root,
+            changes,
+            architect_payload=architect_payload,
+            refactoring_plan=refactoring_plan,
+            task_intent=task_intent,
+            arch_files=arch_files,
+            finding_rel=finding.file_path,
+        )
+
     logger.info(
         "engineer subagent: file_changes=%s warnings=%s scope_relaxed=%s",
         len(changes),

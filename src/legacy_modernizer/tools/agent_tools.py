@@ -733,6 +733,7 @@ def make_engineer_tools(repo_root: Path, profile: RepoProfile) -> list[BaseTool]
         _make_search_code_tool(repo_root, profile),
         _make_list_directory_tree_tool(repo_root, profile),
         _make_find_symbol_tool(repo_root, profile),
+        _make_find_imports_tool(repo_root, profile),
         _make_run_linter_tool(repo_root, profile),
     ]
 

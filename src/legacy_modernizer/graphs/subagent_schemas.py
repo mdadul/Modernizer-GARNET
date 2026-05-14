@@ -25,6 +25,15 @@ class AnalystReportPayload(BaseModel):
     modernization_opportunities: list[str] = Field(default_factory=list)
 
 
+class CodePattern(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    file: str = ""
+    before: str = ""
+    after: str = ""
+    explanation: str = ""
+
+
 class ArchitectStructuredPayload(BaseModel):
     model_config = {"extra": "ignore"}
 
@@ -43,6 +52,10 @@ class ArchitectStructuredPayload(BaseModel):
     rollback_notes: str = Field(
         default="",
         description="What to check/revert if the change causes issues in production.",
+    )
+    code_patterns: list[CodePattern] = Field(
+        default_factory=list,
+        description="Concrete before/after code examples the Engineer should apply.",
     )
 
 

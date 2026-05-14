@@ -27,6 +27,9 @@ class SubagentConfig(BaseModel):
     """Run the Planner subagent before Analyst to map full codebase scope with tool use."""
     max_tool_calls_per_agent: int = 12
     """Per-agent cap on LLM tool call rounds (separate from task-level max_tool_calls_per_task)."""
+    engineer_self_review: bool = True
+    """After generating file_changes, run one follow-up LLM call to verify all subtasks \
+are addressed and fix any gaps before the PR step."""
 
 
 class RepoOperatorContextConfig(BaseModel):
