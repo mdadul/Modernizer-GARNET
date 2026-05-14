@@ -23,7 +23,6 @@ def findings_to_tasks(
     for f in findings:
         payload = f"{f.file_path}|{f.line}|{f.pattern_id}|{f.snippet_hash}"
         content_hash = hashlib.sha256(payload.encode()).hexdigest()[:32]
-        pattern_priority = pmap.get(f.pattern_id, 100)
         meta: dict = {}
         if collection_month:
             meta["collection_month"] = collection_month
@@ -46,7 +45,7 @@ def findings_to_tasks(
             BacklogTask(
                 task_id=f.id,
                 status="queued",
-                priority=pattern_priority,
+                priority=100,
                 pattern_id=f.pattern_id,
                 findings=[f],
                 content_hash=content_hash,

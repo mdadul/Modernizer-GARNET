@@ -10,19 +10,26 @@ from langgraph.graph import END, START, StateGraph
 
 from legacy_modernizer.backlog.json_store import JsonBacklogStore, stable_task_key
 from legacy_modernizer.graphs.agents.discovery_agent import refine_findings_with_llm
+from legacy_modernizer.graphs.agents.intent_discovery_agent import run_intent_discovery
 from legacy_modernizer.profile import RepoProfile
-from legacy_modernizer.scanner import scan_repo
 from legacy_modernizer.services.prioritizer import findings_to_tasks
 
 logger = logging.getLogger(__name__)
 
 
-def _scan_node(state: dict[str, Any]) -> dict[str, Any]:
-    repo_root = Path(state["repo_root"])
-    profile: RepoProfile = state["profile"]
-    findings = scan_repo(repo_root, profile)
-    logger.info("discover.scan: %s findings", len(findings))
-    return {**state, "findings": findings}
+def _intent_discover_node(state: dict[str, Any]) -> dict[str, Any]:
+    guidance = (state.get("analysis_guidance") or "").strip()
+    if not guidance:
+        logger.warning("intent_discover: no analysis_guidance — skipping")
+        return {**state, "findings": []}
+    intent_findings = run_intent_discovery(
+        root=Path(state["repo_root"]),
+        profile=state["profile"],
+        guidance=guidance,
+        dry_run=state.get("dry_run", False),
+    )
+    logger.info("intent_discover: produced %d findings", len(intent_findings))
+    return {**state, "findings": intent_findings}
 
 
 def _refine_findings_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -80,11 +87,11 @@ def _merge_write_node(state: dict[str, Any]) -> dict[str, Any]:
 
 def build_discover_graph() -> Any:
     g = StateGraph(dict)
-    g.add_node("scan", _scan_node)
+    g.add_node("intent_discover", _intent_discover_node)
     g.add_node("refine", _refine_findings_node)
     g.add_node("merge_write", _merge_write_node)
-    g.add_edge(START, "scan")
-    g.add_edge("scan", "refine")
+    g.add_edge(START, "intent_discover")
+    g.add_edge("intent_discover", "refine")
     g.add_edge("refine", "merge_write")
     g.add_edge("merge_write", END)
     return g.compile()
@@ -96,6 +103,7 @@ def run_discover(
     backlog_path: Path,
     runs_path: Path,
     *,
+    analysis_guidance: str = "",
     collection_month: str | None = None,
     collection_week: str | None = None,
     max_new_tasks: int | None = None,
@@ -108,6 +116,7 @@ def run_discover(
         "backlog_path": str(backlog_path),
         "runs_path": str(runs_path),
         "dry_run": dry_run,
+        "analysis_guidance": analysis_guidance,
     }
     if collection_month:
         payload["collection_month"] = collection_month

@@ -776,7 +776,7 @@ def run_engineer(
         finding.line,
         profile.subagents.max_file_context_chars,
     )
-    mod = build_modernization_context(profile, repo_root, finding.pattern_id, dry_run=dry_run)
+    mod = build_modernization_context(profile, repo_root, dry_run=dry_run)
     system = _engineer_system_prompt(profile, repo_root)
     arch_files = (architect_payload or {}).get("files_to_touch") or []
     ft_list = [x for x in arch_files if isinstance(x, str)]

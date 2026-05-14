@@ -76,6 +76,10 @@ class GuardrailsConfig(BaseModel):
     discovery_governance_excerpt_chars: int = 7000
     discovery_snippet_chars: int = 240
     pattern_doc_max_chars_per_file: int = 10_000
+    intent_discovery_max_tasks: int = 20
+    """Max findings the IntentDiscoveryAgent may return (LLM ranks by importance)."""
+    intent_discovery_max_tool_calls: int = 30
+    """Max ReAct tool-call rounds for the IntentDiscoveryAgent."""
     blocked_path_substrings: list[str] = Field(
         default_factory=lambda: [
             ".env",
@@ -106,28 +110,6 @@ class GuardrailsConfig(BaseModel):
         description=(
             "If non-empty, only repo-relative paths matching at least one glob may be written."
         ),
-    )
-
-
-class PatternSpec(BaseModel):
-    """Single detectable legacy pattern."""
-
-    id: str
-    description: str = ""
-    regex: str
-    include_globs: list[str] = Field(default_factory=lambda: ["**/*.php"])
-    exclude_globs: list[str] = Field(default_factory=list)
-    severity: Literal["info", "warning", "error"] = "warning"
-    priority: int = 100
-    modern_equivalent: str = ""
-    """Human description of the preferred modern replacement (injected into subagents)."""
-    migration_hints: list[str] = Field(
-        default_factory=list,
-        description="Concrete steps or APIs to prefer when fixing this pattern.",
-    )
-    avoid_in_fix: list[str] = Field(
-        default_factory=list,
-        description="Anti-patterns or APIs the Engineer must not introduce.",
     )
 
 
@@ -313,7 +295,6 @@ class RepoProfile(BaseModel):
     name: str
     language: str = "auto"
     language_detection: LanguageDetectionConfig = Field(default_factory=LanguageDetectionConfig)
-    patterns: list[PatternSpec] = Field(default_factory=list)
     impact_recipes: list[ImpactRecipe] = Field(default_factory=list)
     gate_thresholds: GateThresholds = Field(default_factory=GateThresholds)
     human_loop: HumanLoopConfig = Field(default_factory=HumanLoopConfig)

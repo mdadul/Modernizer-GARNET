@@ -49,17 +49,6 @@ def _pattern_docs_block(profile: RepoProfile, paths: list[Path]) -> str:
 
 
 def _profile_block(profile: RepoProfile) -> str:
-    patterns = [
-        {
-            "id": p.id,
-            "description": p.description,
-            "modern_equivalent": p.modern_equivalent,
-            "migration_hints": p.migration_hints,
-            "avoid_in_fix": p.avoid_in_fix,
-            "priority": p.priority,
-        }
-        for p in profile.patterns
-    ]
     payload = {
         "profile_name": profile.name,
         "language": profile.language,
@@ -70,7 +59,6 @@ def _profile_block(profile: RepoProfile) -> str:
             "libraries_preferred": profile.modernization.libraries_preferred,
             "reference_urls": profile.modernization.reference_urls,
         },
-        "patterns": patterns,
     }
     return json.dumps(payload, indent=2)
 

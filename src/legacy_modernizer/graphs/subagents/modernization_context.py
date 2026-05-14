@@ -4,18 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from legacy_modernizer.profile import PatternSpec, RepoProfile
+from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.language_detector import resolve_language
 from legacy_modernizer.services.repo_agent_context import format_repo_operator_context_section
 from legacy_modernizer.services.runtime_hints import composer_php_hint
 from legacy_modernizer.tools import read_repo_file_for_agent
-
-
-def _pattern_for(profile: RepoProfile, pattern_id: str) -> PatternSpec | None:
-    for p in profile.patterns:
-        if p.id == pattern_id:
-            return p
-    return None
 
 
 def format_validation_steps_reminder(profile: RepoProfile) -> str:
@@ -52,7 +45,6 @@ def _subagent_quality_bar() -> str:
 def build_modernization_context(
     profile: RepoProfile,
     repo_root: Path,
-    pattern_id: str,
     *,
     dry_run: bool = False,
 ) -> str:
@@ -81,19 +73,6 @@ def build_modernization_context(
     for url in m.reference_urls:
         if url.strip():
             lines.append(f"- Reference: {url.strip()}")
-
-    spec = _pattern_for(profile, pattern_id)
-    if spec:
-        if spec.modern_equivalent.strip():
-            lines.append(
-                f"- **For pattern `{spec.id}` target style:** {spec.modern_equivalent.strip()}"
-            )
-        for h in spec.migration_hints:
-            if h.strip():
-                lines.append(f"  - Hint: {h.strip()}")
-        for a in spec.avoid_in_fix:
-            if a.strip():
-                lines.append(f"  - **Do not:** {a.strip()}")
 
     if len(lines) == 1:
         lines.append("- (No extra modernization hints in profile.)")

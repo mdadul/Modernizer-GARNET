@@ -10,8 +10,10 @@ from legacy_modernizer.profile import RepoProfile
 def render_governance_markdown(
     profile: RepoProfile,
     pattern_doc_paths: list[Path],
+    *,
+    analysis_guidance: str = "",
 ) -> str:
-    """Build a checklist markdown from profile patterns and optional user-authored pattern docs."""
+    """Build a checklist markdown from profile principles and optional user-authored docs."""
     lines: list[str] = [
         "# Modernization governance checklist",
         "",
@@ -26,18 +28,10 @@ def render_governance_markdown(
         lines.extend(["", "## Preferred libraries / APIs", ""])
         for x in profile.modernization.libraries_preferred:
             lines.append(f"- [ ] Prefer: {x}")
-    lines.extend(["", "## Per-pattern dos and don'ts", ""])
-    for pat in profile.patterns:
-        lines.append(f"### `{pat.id}` — {pat.description or '(no description)'}")
-        lines.append(f"- **Do:** {pat.modern_equivalent or '_(set modern_equivalent in profile)_'}")
-        if pat.migration_hints:
-            lines.append("- **Concrete steps:**")
-            for h in pat.migration_hints:
-                lines.append(f"  - [ ] {h}")
-        if pat.avoid_in_fix:
-            lines.append("- **Don't:**")
-            for a in pat.avoid_in_fix:
-                lines.append(f"  - [ ] Avoid: {a}")
+    guidance = analysis_guidance.strip()
+    if guidance:
+        lines.extend(["", "## Operator modernization goal", ""])
+        lines.append(guidance)
         lines.append("")
     if pattern_doc_paths:
         lines.extend(["## Repo-specific pattern notes (user / UI supplied)", ""])

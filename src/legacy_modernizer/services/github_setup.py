@@ -21,7 +21,6 @@ from legacy_modernizer.core.paths import resolve_allowed_path, workspace_root
 from legacy_modernizer.profile import (
     AutonomyConfig,
     GitHubIntegration,
-    PatternSpec,
     PersistenceConfig,
     RepoProfile,
 )
@@ -339,61 +338,6 @@ def detect_repo_language(clone_root: Path) -> str:
     return "unknown"
 
 
-def default_patterns_for_language(language: str) -> list[PatternSpec]:
-    if language == "php":
-        return [
-            PatternSpec(
-                id="legacy_mysql_api",
-                description="mysql_* procedural API (starter rule from UI import).",
-                regex=r"\bmysql_(connect|query|fetch)\s*\(",
-                include_globs=["**/*.php"],
-                exclude_globs=["**/vendor/**"],
-                severity="warning",
-                priority=50,
-                modern_equivalent="Prefer PDO or mysqli with prepared statements.",
-                migration_hints=[
-                    "Replace procedural calls with injected DB abstractions where practical.",
-                ],
-                avoid_in_fix=["Do not add new mysql_* calls."],
-            )
-        ]
-    if language == "javascript":
-        return [
-            PatternSpec(
-                id="legacy_eval",
-                description="eval(...) is hard to secure and optimize.",
-                regex=r"\beval\s*\(",
-                include_globs=["**/*.{js,jsx,ts,tsx,mjs,cjs}"],
-                exclude_globs=["**/node_modules/**", "**/dist/**"],
-                severity="warning",
-                priority=50,
-                modern_equivalent=(
-                    "Prefer static code, JSON.parse on trusted data, or structured parsers."
-                ),
-                migration_hints=[],
-                avoid_in_fix=["Do not widen eval usage."],
-            )
-        ]
-    if language == "python":
-        return [
-            PatternSpec(
-                id="bare_except",
-                description="Bare except swallows errors and breaks linters.",
-                regex=r"except\s*:",
-                include_globs=["**/*.py"],
-                exclude_globs=["**/.venv/**", "**/venv/**"],
-                severity="warning",
-                priority=40,
-                modern_equivalent=(
-                    "Use `except Exception:` or specific types; log and re-raise when appropriate."
-                ),
-                migration_hints=[],
-                avoid_in_fix=[],
-            )
-        ]
-    # jvm, rust, ruby, swift, dotnet, go, unknown: no universal starter regex; use profile YAML
-    # or operator analysis_guidance in the dashboard.
-    return []
 
 
 def write_generated_profile(
@@ -407,11 +351,9 @@ def write_generated_profile(
     language: str,
     base_branch: str,
 ) -> None:
-    patterns = default_patterns_for_language(language)
     prof = RepoProfile(
         name=display_name,
         language=language,
-        patterns=patterns,
         github=GitHubIntegration(
             repository=f"{owner}/{repo}",
             base_branch=base_branch,
