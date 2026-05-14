@@ -16,9 +16,7 @@ import httpx
 import yaml
 from fastapi import HTTPException
 
-from legacy_modernizer.dashboard.models import StoredRepo
-from legacy_modernizer.dashboard.store import _data_dir
-from legacy_modernizer.http_paths import resolve_allowed_path, workspace_root
+from legacy_modernizer.core.paths import resolve_allowed_path, workspace_root
 from legacy_modernizer.profile import (
     AutonomyConfig,
     GitHubIntegration,
@@ -26,6 +24,8 @@ from legacy_modernizer.profile import (
     PersistenceConfig,
     RepoProfile,
 )
+from legacy_modernizer.schemas.repo import StoredRepo
+from legacy_modernizer.services.store import _data_dir
 
 logger = logging.getLogger(__name__)
 

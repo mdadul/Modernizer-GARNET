@@ -39,7 +39,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from legacy_modernizer.exceptions import GuardrailError
+from legacy_modernizer.core.exceptions import GuardrailError
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.guardrails import assert_write_path_allowed, redact_secrets_in_text
 

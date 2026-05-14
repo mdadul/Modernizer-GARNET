@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from legacy_modernizer.backlog.models import BacklogTask
-from legacy_modernizer.dashboard.services.backlog_board import kanban_column
-from legacy_modernizer.web_server import create_app
+from legacy_modernizer.main import create_app
+from legacy_modernizer.services.backlog_board import kanban_column
 
 
 def _reset_dashboard_store() -> None:
-    import legacy_modernizer.dashboard.store as st
+    import legacy_modernizer.services.store as st
 
     st._store_singleton = None
 
@@ -107,7 +107,7 @@ def test_analyze_stream_includes_done(
         return {"envelope": _Env()}
 
     monkeypatch.setattr(
-        "legacy_modernizer.dashboard.services.repo_analysis.run_discover",
+        "legacy_modernizer.services.repo_analysis.run_discover",
         _fake_discover,
     )
 
@@ -148,7 +148,7 @@ def test_analyze_stream_streams_operator_guidance(
         return {"envelope": _Env()}
 
     monkeypatch.setattr(
-        "legacy_modernizer.dashboard.services.repo_analysis.run_discover",
+        "legacy_modernizer.services.repo_analysis.run_discover",
         _fake_discover,
     )
 
@@ -179,7 +179,7 @@ def test_analyze_stream_streams_operator_guidance(
 def test_api_from_github_import_mocked(
     dash_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import legacy_modernizer.dashboard.services.github_setup as gs
+    import legacy_modernizer.services.github_setup as gs
 
     def fake_clone(_url: str, dest: Path, _branch: str | None) -> str:
         d = Path(dest)
@@ -220,7 +220,7 @@ def test_analyze_jobs_post_and_poll_complete(
         return {"envelope": _Env()}
 
     monkeypatch.setattr(
-        "legacy_modernizer.dashboard.services.repo_analysis.run_discover",
+        "legacy_modernizer.services.repo_analysis.run_discover",
         _fake_discover,
     )
 

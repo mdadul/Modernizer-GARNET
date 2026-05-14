@@ -5,18 +5,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from legacy_modernizer.dashboard.models import (
+from legacy_modernizer.core.paths import resolve_allowed_path
+from legacy_modernizer.schemas.repo import (
     StoredRepo,
     StoredRepoCreate,
     StoredRepoFromGitHub,
     StoredRepoPatch,
 )
-from legacy_modernizer.dashboard.services.github_setup import (
+from legacy_modernizer.services.github_setup import (
     delete_workspace_if_present,
     provision_repo_from_github,
 )
-from legacy_modernizer.dashboard.store import get_repo_store
-from legacy_modernizer.http_paths import resolve_allowed_path
+from legacy_modernizer.services.store import get_repo_store
 
 
 def list_repos_payload() -> dict[str, Any]:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from legacy_modernizer.dashboard.services.github_setup import (
+from legacy_modernizer.services.github_setup import (
     detect_repo_language,
     parse_github_repo_url,
     provision_repo_from_github,
@@ -45,7 +45,7 @@ def test_detect_repo_language_pom(tmp_path: Path) -> None:
 def test_provision_from_github_uses_mock_clone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import legacy_modernizer.dashboard.services.github_setup as gs
+    import legacy_modernizer.services.github_setup as gs
 
     monkeypatch.setenv("MODERNIZER_WEB_DATA", str(tmp_path))
 

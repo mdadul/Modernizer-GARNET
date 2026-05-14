@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from legacy_modernizer.exceptions import GuardrailError
+from legacy_modernizer.core.exceptions import GuardrailError
 from legacy_modernizer.profile import GuardrailsConfig, RepoProfile
 from legacy_modernizer.services.guardrails import (
     assert_write_path_allowed,

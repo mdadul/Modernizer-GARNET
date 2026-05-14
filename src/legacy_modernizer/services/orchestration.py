@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from legacy_modernizer.backlog.json_store import JsonBacklogStore
-from legacy_modernizer.dashboard.models import AgentJobStartBody, StoredRepo, StoredRepoPatch
-from legacy_modernizer.dashboard.store import get_repo_store
 from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.schemas.agent import AgentJobStartBody
+from legacy_modernizer.schemas.repo import StoredRepo, StoredRepoPatch
+from legacy_modernizer.services.store import get_repo_store
 
 logger = logging.getLogger(__name__)
 
@@ -245,4 +246,3 @@ def decide_autonomous_job(
     elif lim.max_discover_runs_per_day is not None:
         logger.info("autonomous_decide_noop repo_id=%s reason=discover_quota_blocked", stored.id)
     return None
-

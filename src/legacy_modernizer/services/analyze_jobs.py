@@ -9,8 +9,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from legacy_modernizer.dashboard.services.repo_analysis import iter_repo_analysis_events
-from legacy_modernizer.dashboard.store import get_repo_store
+from legacy_modernizer.services.repo_analysis import iter_repo_analysis_events
+from legacy_modernizer.services.store import get_repo_store
 
 JobStatus = Literal["queued", "running", "completed", "failed"]
 

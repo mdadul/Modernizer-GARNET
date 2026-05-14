@@ -1,0 +1,233 @@
+"""/discover, /worker, /run-cycle, /governance, /registry routes."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from legacy_modernizer.core.paths import optional_allowed_path, resolve_allowed_path, workspace_root
+from legacy_modernizer.graphs.discovery import run_discover
+from legacy_modernizer.graphs.worker import run_worker
+from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.registry import RegistryFile
+from legacy_modernizer.services.governance_checklist import write_governance_checklist
+
+router = APIRouter(tags=["worker"])
+
+
+def _resolve_paths(
+    profile: RepoProfile,
+    backlog: Path | None,
+    runs: Path | None,
+) -> tuple[Path, Path]:
+    b = backlog or Path(profile.persistence.backlog_path)
+    r = runs or Path(profile.persistence.runs_log_path)
+    return b.resolve(), r.resolve()
+
+
+def _json_safe(obj: Any) -> Any:
+    return json.loads(json.dumps(obj, default=str))
+
+
+class RunPaths(BaseModel):
+    """Paths shared by discover, worker, and run-cycle."""
+
+    repo_root: str = Field(description="Absolute path to the repository checkout.")
+    profile: str = Field(description="Path to repo profile YAML.")
+    backlog: str | None = None
+    runs_log: str | None = None
+    dry_run: bool = False
+    collection_month: str | None = None
+    collection_week: str | None = Field(
+        default=None,
+        description="Optional ISO week (e.g. 2026-W20); stamped as meta.target_week on new tasks.",
+    )
+
+
+class DiscoverBody(RunPaths):
+    max_new_tasks: int | None = None
+
+
+class WorkerBody(RunPaths):
+    max_tasks: int | None = Field(
+        default=None,
+        description="If unset, uses profile.policies.tasks_per_invocation.",
+    )
+    worker_target_week: str | None = Field(
+        default=None,
+        description="If set, worker only picks queued tasks with this meta.target_week.",
+    )
+
+
+class RunCycleBody(RunPaths):
+    skip_discover: bool = False
+    max_tasks: int | None = Field(
+        default=None,
+        description="If unset, uses profile.policies.tasks_per_invocation.",
+    )
+    max_new_tasks: int | None = None
+    worker_target_week: str | None = None
+
+
+class GovernanceBody(BaseModel):
+    profile: str
+    output: str
+    pattern_docs: list[str] = Field(default_factory=list)
+    dry_run: bool = False
+    no_llm: bool = False
+    repo_root: str | None = Field(
+        default=None,
+        description="Optional repo checkout; operator markdown is included when set.",
+    )
+
+
+def _optional_path(raw: str | None) -> Path | None:
+    return optional_allowed_path(raw)
+
+
+@router.post("/discover")
+def api_discover(body: DiscoverBody) -> dict[str, Any]:
+    root = resolve_allowed_path(body.repo_root, must_exist=True, is_dir=True)
+    prof_path = resolve_allowed_path(body.profile, must_exist=True, is_dir=False)
+    prof = RepoProfile.load(prof_path)
+    backlog_path, runs_path = _resolve_paths(
+        prof,
+        _optional_path(body.backlog),
+        _optional_path(body.runs_log),
+    )
+    if workspace_root() is not None:
+        for p in (backlog_path, runs_path):
+            resolve_allowed_path(str(p), must_exist=False)
+    cm = (body.collection_month or "").strip() or None
+    cw = (body.collection_week or "").strip() or None
+    out = run_discover(
+        root,
+        prof,
+        backlog_path,
+        runs_path,
+        collection_month=cm,
+        collection_week=cw,
+        max_new_tasks=body.max_new_tasks,
+        dry_run=body.dry_run,
+    )
+    env = out.get("envelope")
+    n_tasks = len(env.tasks) if env is not None else 0
+    return {
+        "tasks": n_tasks,
+        "backlog": str(backlog_path),
+        "runs_log": str(runs_path),
+        "collection_month": cm,
+        "collection_week": cw,
+        "max_new_tasks": body.max_new_tasks,
+    }
+
+
+@router.post("/worker")
+def api_worker(body: WorkerBody) -> dict[str, Any]:
+    root = resolve_allowed_path(body.repo_root, must_exist=True, is_dir=True)
+    prof_path = resolve_allowed_path(body.profile, must_exist=True, is_dir=False)
+    prof = RepoProfile.load(prof_path)
+    backlog_path, runs_path = _resolve_paths(
+        prof,
+        _optional_path(body.backlog),
+        _optional_path(body.runs_log),
+    )
+    if workspace_root() is not None:
+        for p in (backlog_path, runs_path):
+            resolve_allowed_path(str(p), must_exist=False)
+    cm = (body.collection_month or "").strip() or None
+    wk = (body.worker_target_week or "").strip() or None
+    max_tasks = (
+        body.max_tasks if body.max_tasks is not None else prof.policies.tasks_per_invocation
+    )
+    results = run_worker(
+        root,
+        prof,
+        backlog_path,
+        runs_path,
+        dry_run=body.dry_run,
+        max_tasks=max_tasks,
+        worker_collection_month=cm,
+        worker_target_week=wk,
+    )
+    return {"results": _json_safe(results)}
+
+
+@router.post("/run-cycle")
+def api_run_cycle(body: RunCycleBody) -> dict[str, Any]:
+    root = resolve_allowed_path(body.repo_root, must_exist=True, is_dir=True)
+    prof_path = resolve_allowed_path(body.profile, must_exist=True, is_dir=False)
+    prof = RepoProfile.load(prof_path)
+    backlog_path, runs_path = _resolve_paths(
+        prof,
+        _optional_path(body.backlog),
+        _optional_path(body.runs_log),
+    )
+    if workspace_root() is not None:
+        for p in (backlog_path, runs_path):
+            resolve_allowed_path(str(p), must_exist=False)
+    cm = (body.collection_month or "").strip() or None
+    cw = (body.collection_week or "").strip() or None
+    summary: dict[str, Any] = {"repo_root": str(root)}
+    if not body.skip_discover:
+        d_out = run_discover(
+            root,
+            prof,
+            backlog_path,
+            runs_path,
+            collection_month=cm,
+            collection_week=cw,
+            max_new_tasks=body.max_new_tasks,
+            dry_run=body.dry_run,
+        )
+        env = d_out.get("envelope")
+        summary["discover_tasks"] = len(env.tasks) if env is not None else 0
+    max_tasks = (
+        body.max_tasks if body.max_tasks is not None else prof.policies.tasks_per_invocation
+    )
+    wk = (body.worker_target_week or "").strip() or None
+    w_out = run_worker(
+        root,
+        prof,
+        backlog_path,
+        runs_path,
+        dry_run=body.dry_run,
+        max_tasks=max_tasks,
+        worker_collection_month=cm,
+        worker_target_week=wk,
+    )
+    summary["worker_results"] = _json_safe(w_out)
+    return summary
+
+
+@router.post("/governance")
+def api_governance(body: GovernanceBody) -> dict[str, Any]:
+    prof_path = resolve_allowed_path(body.profile, must_exist=True, is_dir=False)
+    out_path = resolve_allowed_path(body.output, must_exist=False)
+    prof = RepoProfile.load(prof_path)
+    docs = [resolve_allowed_path(p, must_exist=True, is_dir=False) for p in body.pattern_docs]
+    rr = _optional_path(body.repo_root) if body.repo_root else None
+    path = write_governance_checklist(
+        prof,
+        docs,
+        out_path,
+        dry_run=body.dry_run,
+        force_template=body.no_llm,
+        repo_root=rr,
+    )
+    return {"governance": str(path)}
+
+
+@router.get("/registry")
+def api_registry(registry: str = "data/registry.yaml") -> dict[str, Any]:
+    reg_path = resolve_allowed_path(registry, must_exist=True, is_dir=False)
+    reg = RegistryFile.load(reg_path)
+    rows = [
+        {"id": r.id, "enabled": r.enabled, "profile": r.profile, "repo_root": r.repo_root}
+        for r in reg.repos
+    ]
+    return {"registry": str(reg_path), "repos": rows}

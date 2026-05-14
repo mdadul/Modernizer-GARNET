@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import legacy_modernizer.dashboard.services.orchestration as orch
-from legacy_modernizer.dashboard.models import AgentJobStartBody, StoredRepo
-from legacy_modernizer.dashboard.services.orchestration import (
+import legacy_modernizer.services.orchestration as orch
+from legacy_modernizer.schemas.agent import AgentJobStartBody
+from legacy_modernizer.schemas.repo import StoredRepo
+from legacy_modernizer.services.orchestration import (
     decide_autonomous_job,
     effective_limits,
     quota_allows_start,

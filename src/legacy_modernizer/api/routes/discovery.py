@@ -7,8 +7,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from legacy_modernizer.dashboard.services.analyze_jobs import get_analyze_job, start_analyze_job
-from legacy_modernizer.dashboard.services.discovery_streaming import (
+from legacy_modernizer.services.analyze_jobs import get_analyze_job, start_analyze_job
+from legacy_modernizer.services.discovery_streaming import (
     stream_inline_analysis,
     stream_job_analysis,
 )

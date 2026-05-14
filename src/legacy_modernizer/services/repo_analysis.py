@@ -10,10 +10,10 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from legacy_modernizer.dashboard.store import get_repo_store
+from legacy_modernizer.core.paths import optional_allowed_path, resolve_allowed_path, workspace_root
 from legacy_modernizer.graphs.discovery import run_discover
-from legacy_modernizer.http_paths import optional_allowed_path, resolve_allowed_path, workspace_root
 from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.services.store import get_repo_store
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ def iter_repo_analysis_events(repo_id: str, dry_run: bool) -> Iterator[dict[str,
     yield {
         "type": "thought",
         "agent": "Orchestrator",
-        "message": f"Starting analysis for “{stored.name}”. Validating paths and profile.",
+        "message": f'Starting analysis for “{stored.name}”. Validating paths and profile.',
     }
 
     try:
@@ -68,7 +68,7 @@ def iter_repo_analysis_events(repo_id: str, dry_run: bool) -> Iterator[dict[str,
     prof = RepoProfile.load(prof_path)
     n_yaml = len(prof.patterns)
     prof_msg = (
-        f"Loaded profile “{prof.name}” ({prof.language}) with {n_yaml} "
+        f'Loaded profile "{prof.name}" ({prof.language}) with {n_yaml} '
         "detection pattern(s) from YAML."
     )
     if n_yaml == 0:

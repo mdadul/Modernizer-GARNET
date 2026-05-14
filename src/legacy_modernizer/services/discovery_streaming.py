@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 
-from legacy_modernizer.dashboard.services.analyze_jobs import get_analyze_job
-from legacy_modernizer.dashboard.services.repo_analysis import (
+from legacy_modernizer.services.analyze_jobs import get_analyze_job
+from legacy_modernizer.services.repo_analysis import (
     iter_repo_analysis_events,
     sse_line,
 )
