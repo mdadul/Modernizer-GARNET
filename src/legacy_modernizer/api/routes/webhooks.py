@@ -6,15 +6,16 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
-from legacy_modernizer.dashboard.models import AgentJobStartBody, StoredRepoPatch
-from legacy_modernizer.dashboard.services import agent_jobs
-from legacy_modernizer.dashboard.store import get_repo_store
+from legacy_modernizer.core.config import settings
+from legacy_modernizer.schemas.agent import AgentJobStartBody
+from legacy_modernizer.schemas.repo import StoredRepoPatch
+from legacy_modernizer.services import agent_jobs
+from legacy_modernizer.services.store import get_repo_store
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +30,9 @@ def _verify_github_signature(secret: str, payload: bytes, sig_header: str | None
     return hmac.compare_digest(mac, want)
 
 
-@router.post("/github/webhook")
+@router.post("/webhook")
 async def github_webhook(request: Request) -> dict[str, Any]:
-    secret = (os.environ.get("MODERNIZER_GITHUB_WEBHOOK_SECRET") or "").strip()
+    secret = settings.modernizer_github_webhook_secret.strip()
     if not secret:
         raise HTTPException(
             status_code=503,

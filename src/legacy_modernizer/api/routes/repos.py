@@ -6,13 +6,13 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from legacy_modernizer.dashboard.models import (
+from legacy_modernizer.schemas.repo import (
     StoredRepoCreate,
     StoredRepoFromGitHub,
     StoredRepoPatch,
 )
-from legacy_modernizer.dashboard.services import backlog_board, repo_service
-from legacy_modernizer.dashboard.store import web_repos_catalog_path
+from legacy_modernizer.services import backlog_board, repo_service
+from legacy_modernizer.services.store import web_repos_catalog_path
 
 router = APIRouter()
 

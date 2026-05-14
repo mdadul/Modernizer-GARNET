@@ -16,15 +16,16 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 
-from legacy_modernizer.dashboard.models import AgentJobStartBody, StoredRepoPatch
-from legacy_modernizer.dashboard.services import orchestration
-from legacy_modernizer.dashboard.store import get_repo_store
+from legacy_modernizer.core.paths import optional_allowed_path, resolve_allowed_path, workspace_root
 from legacy_modernizer.graphs.discovery import run_discover
 from legacy_modernizer.graphs.worker import run_worker
-from legacy_modernizer.http_paths import optional_allowed_path, resolve_allowed_path, workspace_root
 from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.schemas.agent import AgentJobStartBody
+from legacy_modernizer.schemas.repo import StoredRepoPatch
+from legacy_modernizer.services import orchestration
 from legacy_modernizer.services.governance_checklist import write_governance_checklist
 from legacy_modernizer.services.pr_review_sweep import iter_pr_review_events
+from legacy_modernizer.services.store import get_repo_store
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,7 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
         yield {"type": "done"}
         return
 
-    yield _thought(f"Starting agent job ({body.kind}) for “{stored.name}”.")
+    yield _thought(f'Starting agent job ({body.kind}) for “{stored.name}”.')
 
     try:
         root = resolve_allowed_path(stored.repo_root, must_exist=True, is_dir=True)

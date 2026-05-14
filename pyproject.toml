@@ -35,7 +35,7 @@ agents = [
 ]
 
 [project.scripts]
-modernize-web = "legacy_modernizer.web_server:main"
+modernize-web = "legacy_modernizer.main:main"
 # HTTP agent runner (CI); primary control plane is the web dashboard + /api/dashboard/...
 modernizer-run-web-job = "legacy_modernizer.run_web_job:main"
 

@@ -10,12 +10,12 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from legacy_modernizer.dashboard.services import agent_jobs
-from legacy_modernizer.dashboard.services.agent_jobs import _resolve_paths
-from legacy_modernizer.dashboard.services.orchestration import decide_autonomous_job
-from legacy_modernizer.dashboard.store import get_repo_store
-from legacy_modernizer.http_paths import optional_allowed_path, resolve_allowed_path, workspace_root
+from legacy_modernizer.core.paths import optional_allowed_path, resolve_allowed_path, workspace_root
 from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.services import agent_jobs
+from legacy_modernizer.services.agent_jobs import _resolve_paths
+from legacy_modernizer.services.orchestration import decide_autonomous_job
+from legacy_modernizer.services.store import get_repo_store
 
 logger = logging.getLogger(__name__)
 

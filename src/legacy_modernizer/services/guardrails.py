@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
-from legacy_modernizer.exceptions import GuardrailError
+from legacy_modernizer.core.exceptions import GuardrailError
 from legacy_modernizer.profile import GuardrailsConfig
 
 __all__ = [

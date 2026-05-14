@@ -7,11 +7,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from legacy_modernizer.dashboard.models import AgentJobStartBody, RecoverStaleBody
-from legacy_modernizer.dashboard.services import agent_jobs
-from legacy_modernizer.dashboard.services.agent_jobs import get_agent_job, sse_line
-from legacy_modernizer.dashboard.services.agent_preflight import agent_preflight_payload
-from legacy_modernizer.dashboard.services.recover_stale import recover_stale_for_repo
+from legacy_modernizer.schemas.agent import AgentJobStartBody, RecoverStaleBody
+from legacy_modernizer.services import agent_jobs
+from legacy_modernizer.services.agent_jobs import get_agent_job, sse_line
+from legacy_modernizer.services.agent_preflight import agent_preflight_payload
+from legacy_modernizer.services.recover_stale import recover_stale_for_repo
 
 router = APIRouter()
 

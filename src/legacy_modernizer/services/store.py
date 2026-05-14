@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 from pathlib import Path
 from typing import Any
 
-from legacy_modernizer.dashboard.models import StoredRepo, StoredRepoPatch, _iso_now
+import os
+
+from legacy_modernizer.schemas.repo import StoredRepo, StoredRepoPatch, _iso_now
 
 
 def _data_dir() -> Path:

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from legacy_modernizer.web_server import create_app
+from legacy_modernizer.main import create_app
 
 
 def test_health() -> None:
@@ -64,7 +64,7 @@ def test_discover_calls_pipeline(
     def fake_discover(*_a: object, **_k: object) -> dict:
         return {"envelope": Env()}
 
-    monkeypatch.setattr("legacy_modernizer.web_server.run_discover", fake_discover)
+    monkeypatch.setattr("legacy_modernizer.api.routes.worker.run_discover", fake_discover)
 
     c = TestClient(create_app())
     r = c.post(
