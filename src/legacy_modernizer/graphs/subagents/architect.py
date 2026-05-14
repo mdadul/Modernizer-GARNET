@@ -9,6 +9,7 @@ from typing import Any
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
     invoke_llm_json,
+    invoke_llm_json_with_builtin_tools,
     invoke_llm_json_with_tools,
     maybe_repair_llm_json,
 )
@@ -21,32 +22,32 @@ from legacy_modernizer.tools.agent_tools import make_analysis_tools
 
 logger = logging.getLogger(__name__)
 
-SYSTEM = """You are the Architect subagent. Given a finding, impact summary, analyst notes, \
-and modernization targets, produce an implementation plan toward **modern** patterns.
+SYSTEM = """You are the Architect subagent. Your plan is the specification the Engineer will \
+implement — make it concrete enough that no guessing is required.
 
 ## Hard rules
-- If the Analyst emitted `go_recommendation: no_go` in their report, respond immediately with:
-  `{"skip": true, "reason": "<copy analyst rationale>", "files_to_touch": [], "subtasks": []}`.
-  Do NOT produce a full plan for a vetoed task.
+- If the Analyst emitted `go_recommendation: no_go`, respond ONLY with:
+  `{"skip": true, "reason": "<copy analyst rationale>", "files_to_touch": [], "subtasks": [], "code_patterns": []}`.
 - Every path in `files_to_touch` MUST be verified to exist via your tools before inclusion.
 - Your output MUST be raw JSON only — no markdown fences, no prose outside the JSON object.
+- `subtasks` must be imperative sentences, each naming a SPECIFIC file and the EXACT change \
+  (e.g. "In `src/foo.py` line 42, replace `except:` with `except (ValueError, OSError) as e:`").
+- `code_patterns[].before` MUST be verbatim code you read with `read_file_range`.
 
 ## Required tool sequence (do NOT skip)
-1. **`list_directory_tree`** — FIRST call. Understand module layout in the finding's directory \
-and any related directories (e.g. tests, interfaces, services).
+1. **`list_directory_tree`** — FIRST call. Understand module layout.
 2. **`find_symbol`** — locate the definition of the function/class being changed.
-3. **`read_file_range`** — read the relevant section(s) of each file you plan to touch \
-(use line numbers from find_symbol). Read 1-3 closely related files for conventions.
-4. **`find_imports`** — verify the full set of files that depend on the affected symbol. \
-Use this to confirm your `files_to_touch` list is complete.
-5. **`search_code`** — search for the legacy pattern to catch any additional instances \
-the Planner may have missed.
+3. **`read_file_range`** — read the relevant section of each file you plan to touch. \
+   Note exact line numbers — subtasks must reference them.
+4. **`find_imports`** — find all files that depend on the changed symbol; include \
+   callers that need updating in `files_to_touch`.
+5. **`search_code`** — find all usages of the legacy pattern; ensure nothing is missed.
 
 ## Self-check before finalising JSON
-- `subtasks` must be an ordered checklist the Engineer can execute step-by-step without \
-guessing. Each subtask should name a specific file and change.
-- `test_strategy` must align with **Profile validation** commands when present.
-- `files_to_touch` must only contain paths confirmed to exist via tools.
+- Each subtask names a specific file + line range + exact change.
+- `code_patterns` has at least one entry for the primary finding file.
+- `test_strategy` references the Profile validation command(s) if present.
+- Every path in `files_to_touch` was confirmed to exist via tools.
 
 ## Output schema (raw JSON, all keys required)
 ```json
@@ -58,11 +59,25 @@ guessing. Each subtask should name a specific file and change.
   "target_apis": ["string", "..."],
   "subtasks": ["imperative step 1", "imperative step 2", "..."],
   "test_strategy": "string",
-  "rollback_notes": "string"
+  "rollback_notes": "string",
+  "code_patterns": [
+    {
+      "file": "repo-relative path",
+      "before": "verbatim old code snippet (≤20 lines, read from file with read_file_range)",
+      "after": "complete replacement using the modern target API",
+      "explanation": "one-line reason for this specific change"
+    }
+  ]
 }
 ```
 
-Do not output full file contents here — only the plan.
+## Hard rules for `code_patterns`
+- MUST include at least one entry for the primary finding file.
+- `before` MUST be verbatim code you read with `read_file_range` — do NOT invent it.
+- `after` MUST show the complete replacement that applies the modern pattern.
+- Limit to 6 entries maximum.
+
+Do not output full file contents here — only the plan and concrete before/after snippets.
 """
 
 
@@ -141,7 +156,15 @@ def run_architect(
         if parts:
             planner_section = "\n\nPlanner pre-analysis:\n" + "\n".join(parts)
 
-    user = f"""pattern_id: {finding.pattern_id}
+    task_intent = ""
+    if task.description:
+        task_intent = f"## Task intent\n{task.description}\n"
+        if task.implementation_notes:
+            task_intent += "Implementation notes:\n" + "\n".join(
+                f"- {n}" for n in task.implementation_notes
+            ) + "\n"
+
+    user = f"""{task_intent}pattern_id: {finding.pattern_id}
 file: {finding.file_path} line: {finding.line}
 snippet: {finding.snippet}
 
@@ -167,7 +190,11 @@ Initial file context (may be partial):
 5. Only after these checks: produce your plan JSON.
 """
     use_tools = profile.subagents.enabled
-    if use_tools:
+    if use_tools and profile.subagents.use_builtin_tools:
+        data = invoke_llm_json_with_builtin_tools(
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+        )
+    elif use_tools:
         data = invoke_llm_json_with_tools(
             profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
         )

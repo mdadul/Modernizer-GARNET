@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from botocore.config import Config
 from langchain_aws import ChatBedrockConverse
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 logger = logging.getLogger(__name__)
@@ -118,13 +119,32 @@ class BedrockClient:
             self._chat = self._build_chat()
         return self._chat
 
-    def invoke_text(self, user_prompt: str, max_attempts: int = 4) -> str:
-        """Single-turn user message; return assistant plain text."""
+    @staticmethod
+    def _make_system_message(system_prompt: str) -> SystemMessage:
+        """Build a SystemMessage with prompt caching on the stable text block."""
+        return SystemMessage(
+            content=[
+                {
+                    "type": "text",
+                    "text": system_prompt.strip(),
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ]
+        )
+
+    def invoke_text(
+        self, user_prompt: str, system_prompt: str = "", max_attempts: int = 4
+    ) -> str:
+        """Single-turn completion; system sent as a cached SystemMessage."""
         last_err: Exception | None = None
+        messages: list[Any] = []
+        if system_prompt:
+            messages.append(self._make_system_message(system_prompt))
+        messages.append(HumanMessage(content=user_prompt))
         for attempt in range(max_attempts):
             try:
                 chat = self._ensure_chat()
-                msg = chat.invoke([HumanMessage(content=user_prompt)])
+                msg = chat.invoke(messages)
                 if not isinstance(msg, AIMessage):
                     return str(msg)
                 return _extract_text_from_content(msg)
@@ -142,13 +162,21 @@ class BedrockClient:
         tool_executor: Any,  # callable(tool_name: str, tool_input: dict) -> str
         max_rounds: int = 12,
         max_attempts: int = 3,
+        system_prompt: str = "",
     ) -> str:
-        """Multi-turn tool use loop. Returns final text after all tool calls resolve."""
+        """Multi-turn tool use loop with parallel tool execution.
+
+        - System prompt sent as a cached SystemMessage (not concatenated into user prompt).
+        - Multiple tool calls in a single LLM response are executed in parallel.
+        """
         if not tools:
-            return self.invoke_text(user_prompt, max_attempts=max_attempts)
+            return self.invoke_text(user_prompt, system_prompt=system_prompt, max_attempts=max_attempts)
 
         chat = self._build_chat(tools=tools)
-        messages: list[Any] = [HumanMessage(content=user_prompt)]
+        messages: list[Any] = []
+        if system_prompt:
+            messages.append(self._make_system_message(system_prompt))
+        messages.append(HumanMessage(content=user_prompt))
         last_msg: AIMessage | None = None
 
         for round_num in range(max_rounds):
@@ -177,30 +205,46 @@ class BedrockClient:
             last_msg = msg
 
             if not _has_tool_calls(msg):
-                # No more tool calls — return final text
                 return _extract_text_from_content(msg)
 
             tool_calls = _extract_tool_calls(msg)
             messages.append(msg)
 
+            # Execute all tool calls in this round in parallel
+            results: dict[str, str] = {}
+            with ThreadPoolExecutor(max_workers=min(len(tool_calls), 4)) as pool:
+                future_map = {
+                    pool.submit(
+                        tool_executor,
+                        tc.get("name", ""),
+                        tc.get("input", {}),
+                    ): tc
+                    for tc in tool_calls
+                }
+                for future in as_completed(future_map):
+                    tc = future_map[future]
+                    tool_use_id = tc.get("id", f"call_{round_num}_{tc.get('name','')}")
+                    try:
+                        results[tool_use_id] = str(future.result())
+                    except Exception as exc:  # noqa: BLE001
+                        results[tool_use_id] = f"[tool error: {exc}]"
+                        logger.warning("tool %r failed: %s", tc.get("name"), exc)
+
             for tc in tool_calls:
-                tool_name = tc.get("name", "")
-                tool_input = tc.get("input", {})
-                tool_use_id = tc.get("id", f"call_{round_num}_{tool_name}")
-                try:
-                    result_text = str(tool_executor(tool_name, tool_input))
-                except Exception as exc:  # noqa: BLE001
-                    result_text = f"[tool error: {exc}]"
-                    logger.warning("tool %r failed: %s", tool_name, exc)
+                tool_use_id = tc.get("id", f"call_{round_num}_{tc.get('name','')}")
                 messages.append(
-                    ToolMessage(content=result_text, tool_call_id=tool_use_id)
+                    ToolMessage(
+                        content=results.get(tool_use_id, "[missing result]"),
+                        tool_call_id=tool_use_id,
+                    )
                 )
 
             logger.debug(
-                "tool-use round %s: executed %s tool call(s)", round_num + 1, len(tool_calls)
+                "tool-use round %s: executed %s tool call(s) (parallel)",
+                round_num + 1,
+                len(tool_calls),
             )
 
-        # Exceeded max rounds — return last available text
         if last_msg is not None:
             return _extract_text_from_content(last_msg)
         return ""
