@@ -16,10 +16,6 @@ class RegistryRepoEntry(BaseModel):
     enabled: bool = True
     repo_root: str = Field(..., description="Absolute or workspace-relative git checkout root.")
     profile: str = Field(..., description="Path to RepoProfile YAML for this repo.")
-    pattern_docs: list[str] = Field(
-        default_factory=list,
-        description="Markdown paths: per-repo pattern notes (dos/don'ts context for agents).",
-    )
     notes: str = ""
 
 

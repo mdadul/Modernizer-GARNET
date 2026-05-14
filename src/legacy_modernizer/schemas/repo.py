@@ -37,10 +37,6 @@ class StoredRepo(BaseModel):
     """Free-form operator notes: legacy smells, targets, constraints (shown in analysis stream)."""
     pattern_intents: list[PatternIntent] = Field(default_factory=list)
     """Deprecated in UI; kept for backward compatibility with stored JSON."""
-    pattern_doc_paths: list[str] = Field(
-        default_factory=list,
-        description="Optional Markdown paths (repo-relative or absolute under workspace) for agent context.",
-    )
     agent_collection_month: str | None = Field(
         default=None,
         description="YYYY-MM passed to discover/worker when started from the dashboard.",
@@ -140,7 +136,6 @@ class StoredRepoPatch(BaseModel):
     github_repository: str | None = None
     analysis_guidance: str | None = None
     pattern_intents: list[PatternIntent] | None = None
-    pattern_doc_paths: list[str] | None = None
     agent_collection_month: str | None = None
     agent_collection_week: str | None = None
     agent_worker_target_week: str | None = None

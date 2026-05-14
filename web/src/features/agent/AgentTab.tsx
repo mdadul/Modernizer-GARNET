@@ -68,14 +68,6 @@ function formatIntervalHuman(secs: number): string {
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
-function OptionalChip() {
-  return (
-    <span className="ml-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-[#F0F2F7] text-[#8A93B0]">
-      optional
-    </span>
-  )
-}
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p className="mb-2 text-xs font-semibold text-[#4B5772]">{children}</p>
@@ -256,7 +248,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
   const qc = useQueryClient()
   const { state: jobState, startJob, reset: resetJob } = useAgentJobStream(repoId, qc)
 
-  const [patternDocs, setPatternDocs] = useState((selected.pattern_doc_paths ?? []).join('\n'))
   const [collectionMonth, setCollectionMonth] = useState(selected.agent_collection_month ?? '')
   const [collectionWeek, setCollectionWeek] = useState(selected.agent_collection_week ?? '')
   const [workerWeek, setWorkerWeek] = useState(selected.agent_worker_target_week ?? '')
@@ -304,10 +295,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
       const maxParsed = maxNew.trim() === '' ? null : Number.parseInt(maxNew, 10)
       const intParsed = Number.parseInt(intervalSec, 10)
       const body = {
-        pattern_doc_paths: patternDocs
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean),
         agent_collection_month: collectionMonth.trim() || null,
         agent_collection_week: collectionWeek.trim() || null,
         agent_worker_target_week: workerWeek.trim() || null,
@@ -541,26 +528,6 @@ export function AgentTab({ repoId, selected }: { repoId: string; selected: Store
           <CardContent className="space-y-4 text-sm">
             {/* ── Essentials ─────────────────────────────────────────── */}
             <div className="space-y-4">
-              {/* Pattern guide files */}
-              <div className="space-y-1.5">
-                <Label className="flex items-center text-[#1A2332]">
-                  Pattern guide files
-                  <OptionalChip />
-                </Label>
-                <textarea
-                  value={patternDocs}
-                  onChange={(e) => setPatternDocs(e.target.value)}
-                  rows={2}
-                  className="w-full rounded-md border border-[#E4E8F0] bg-white px-3 py-2 font-mono text-xs text-[#1A2332] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4051BF] focus-visible:ring-offset-1"
-                  placeholder="One path per line, e.g. docs/patterns.md"
-                />
-                <p className="text-[11px] leading-relaxed text-[#4B5772]">
-                  Paths to your Markdown pattern docs — the agent reads these as its modernization
-                  rulebook. Create them on the{' '}
-                  <span className="font-medium text-[#4051BF]">Patterns</span> tab first.
-                </p>
-              </div>
-
               {/* Auto-schedule row */}
               <div className="rounded-lg border border-[#E4E8F0] bg-[#FAFBFD] px-3 py-3">
                 <div className="flex items-center gap-3">

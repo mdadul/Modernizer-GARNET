@@ -17,7 +17,6 @@ export const StoredRepoSchema = z.object({
   github_repository: z.string().nullable().optional(),
   analysis_guidance: z.string().nullable().optional(),
   pattern_intents: z.array(PatternIntentSchema).default([]),
-  pattern_doc_paths: z.array(z.string()).optional().default([]),
   agent_collection_month: z.string().nullable().optional(),
   agent_collection_week: z.string().nullable().optional(),
   agent_worker_target_week: z.string().nullable().optional(),
