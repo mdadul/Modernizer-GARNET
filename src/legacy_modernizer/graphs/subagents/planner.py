@@ -8,6 +8,7 @@ from typing import Any
 
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
+    invoke_llm_json_with_builtin_tools,
     invoke_llm_json_with_tools,
     maybe_repair_llm_json,
 )
@@ -87,8 +88,16 @@ def run_planner(
     mod = build_modernization_context(profile, repo_root, dry_run=dry_run)
 
     caller_sample = "\n".join(impact.callers[:30])
-    user = f"""Map the full scope of this modernization task.
+    task_intent = ""
+    if task.description:
+        task_intent = f"\n## Task intent\n{task.description}\n"
+        if task.implementation_notes:
+            task_intent += "Implementation notes:\n" + "\n".join(
+                f"- {n}" for n in task.implementation_notes
+            ) + "\n"
 
+    user = f"""Map the full scope of this modernization task.
+{task_intent}
 Finding:
 - file: {finding.file_path}
 - line: {finding.line}
@@ -111,9 +120,14 @@ Use your tools (list_files, read_file, find_imports, search_code) to deeply unde
 the codebase before answering. Explore at least 3-5 files.
 """
 
-    data = invoke_llm_json_with_tools(
-        profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
-    )
+    if profile.subagents.use_builtin_tools:
+        data = invoke_llm_json_with_builtin_tools(
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+        )
+    else:
+        data = invoke_llm_json_with_tools(
+            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
+        )
     data = maybe_repair_llm_json(
         profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000]
     )

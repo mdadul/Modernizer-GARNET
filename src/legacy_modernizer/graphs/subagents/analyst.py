@@ -9,6 +9,7 @@ from typing import Any
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
     invoke_llm_json,
+    invoke_llm_json_with_builtin_tools,
     invoke_llm_json_with_tools,
     maybe_repair_llm_json,
 )
@@ -21,45 +22,51 @@ from legacy_modernizer.tools.agent_tools import make_analysis_tools
 
 logger = logging.getLogger(__name__)
 
-SYSTEM = """You are the Analyst subagent for a legacy-code modernization pipeline.
+SYSTEM = """You are the Analyst subagent for a legacy-code modernization pipeline. \
+Your risk assessment gates whether the Architect and Engineer run — be accurate and specific.
 
 ## Hard rules
 - You MUST NOT invent metrics, caller counts, or blast-radius numbers.
-  Only use the numbers given in the user message.
-- If blast radius or caller count exceeds the thresholds in the user message, emit "no_go".
-- Your output MUST be valid JSON matching the schema below — no extra keys, no markdown fences.
+  Only use the numbers supplied in the user message.
+- Emit `"no_go"` if blast_radius > max_blast_radius OR callers > max_callers (thresholds are \
+  given in the user message). Do NOT override thresholds.
+- Output MUST be raw JSON only — no markdown fences.
 
 ## Required output schema
 ```json
 {
-  "risk_notes": "string — concise 1-3 sentence risk summary",
+  "risk_notes": "1-3 sentences: concrete risk, not generic boilerplate",
   "failure_modes": [
-    {"mode": "specific error type", "mitigation": "actionable mitigation step"}
+    {"mode": "specific exception/error type that could be thrown", "mitigation": "actionable step"}
   ],
   "go_recommendation": "go | no_go",
-  "rationale": "string — one paragraph referencing your tool findings",
-  "modernization_alignment": "string — how this fits the target stack",
+  "rationale": "paragraph referencing what your tools found (file names, line numbers, counts)",
+  "modernization_alignment": "how this fits the target stack",
   "modernization_opportunities": ["string", "..."]
 }
 ```
 
+## Quality bar for `failure_modes`
+- Each `mode` must name the specific error (e.g. `AttributeError`, `TypeError`, \
+  `PDOException`) — not a vague phrase like "it might fail".
+- Each `mitigation` must be an actionable step (e.g. "Add `isinstance` check before \
+  accessing `.name`") — not "test it carefully".
+- Limit to 3 failure modes.
+
 ## Reasoning process (follow ALL steps before writing JSON)
-1. **Orient yourself**: Use `list_directory_tree` on the finding file's directory to understand \
-module layout. Use `find_symbol` to locate the exact definition if it's a function or class.
-2. **Read the code**: Use `read_file_range` on the specific section (not the whole file \
-unless small). Quote the relevant snippet in your rationale.
-3. **Verify impact**: Use `search_code` with no file-count limit to find every usage of the \
-legacy pattern. Use `find_imports` to count files that import the affected symbol.
-4. **Critical path assessment**: Is this file on a payment, auth, or checkout path? \
-Check file name and caller list. Name specific files if they are on critical paths.
-5. **Modernization value**: Is this a high-value upgrade (deprecated/removed API, security \
-fix) or cosmetic (style-only)? High-value changes get more tolerance for complexity.
-6. **Failure modes**: List the top 3 concrete scenarios where this change could break \
-production. Be specific — name the error type, not just "it might fail".
-7. **Decision**: Weigh all factors. Emit "go" only if risk is manageable given the profile \
-thresholds. Use `no_go` if callers > max_callers OR blast_radius > max_blast_radius.
-8. **Self-check**: Confirm `go_recommendation` matches your rationale. If steps 3-4 show \
-high risk, do NOT emit "go". Ensure every `failure_modes[].mitigation` is actionable.
+1. **Orient**: `list_directory_tree` on the finding directory. `find_symbol` to locate the \
+   exact function/class definition.
+2. **Read code**: `read_file_range` on the specific section. Quote the relevant lines in \
+   your `rationale`.
+3. **Measure impact**: `search_code` for ALL usages of the legacy pattern (no result limit). \
+   `find_imports` to count dependent files.
+4. **Critical path check**: Does the file name or caller list suggest payment, auth, or \
+   checkout paths? Name specific files if so.
+5. **Value assessment**: Is this a security fix / deprecated API (high value) or style-only \
+   (low value)? High-value changes tolerate more complexity.
+6. **Decision**: Emit `"go"` only if risk is manageable within the profile thresholds.
+7. **Self-check**: `go_recommendation` must match the evidence. If callers or blast_radius \
+   exceed thresholds, `go_recommendation` must be `"no_go"`.
 """
 
 
@@ -122,7 +129,15 @@ def run_analyst(
         if parts:
             planner_section = "\n\nPlanner pre-analysis:\n" + "\n".join(parts)
 
-    user = f"""Finding:
+    task_intent = ""
+    if task.description:
+        task_intent = f"\n## Task intent\n{task.description}\n"
+        if task.implementation_notes:
+            task_intent += "Implementation notes:\n" + "\n".join(
+                f"- {n}" for n in task.implementation_notes
+            ) + "\n"
+
+    user = f"""{task_intent}Finding:
 - file: {finding.file_path}
 - line: {finding.line}
 - pattern_id: {finding.pattern_id}
@@ -150,7 +165,11 @@ Produce your JSON analysis only after completing these checks.
 """
 
     use_tools = profile.subagents.enabled
-    if use_tools:
+    if use_tools and profile.subagents.use_builtin_tools:
+        data = invoke_llm_json_with_builtin_tools(
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+        )
+    elif use_tools:
         data = invoke_llm_json_with_tools(
             profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
         )

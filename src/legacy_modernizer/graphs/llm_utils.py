@@ -58,11 +58,10 @@ def invoke_llm_text(
         return ""
     try:
         client = _make_client(profile, region)
-        parts: list[str] = []
-        if system_prompt:
-            parts.append(system_prompt.strip())
-        parts.append(_guardrail_user_prompt(profile, user_prompt))
-        return client.invoke_text("\n\n".join(parts)).strip()
+        return client.invoke_text(
+            _guardrail_user_prompt(profile, user_prompt),
+            system_prompt=system_prompt or "",
+        ).strip()
     except Exception as e:  # noqa: BLE001
         logger.warning("LLM text invoke failed: %s", e)
         return ""
@@ -81,11 +80,10 @@ def invoke_llm_json(
         return {}
     try:
         client = _make_client(profile, region)
-        parts: list[str] = []
-        if system_prompt:
-            parts.append(system_prompt.strip())
-        parts.append(_guardrail_user_prompt(profile, user_prompt))
-        text = client.invoke_text("\n\n".join(parts))
+        text = client.invoke_text(
+            _guardrail_user_prompt(profile, user_prompt),
+            system_prompt=system_prompt or "",
+        )
         parsed = parse_llm_json_object(text)
         if parsed is not None:
             return parsed
@@ -128,16 +126,12 @@ def invoke_llm_with_tools(
 
     try:
         client = _make_client(profile, region)
-        parts: list[str] = []
-        if system_prompt:
-            parts.append(system_prompt.strip())
-        parts.append(_guardrail_user_prompt(profile, user_prompt))
-        prompt_text = "\n\n".join(parts)
         return client.invoke_with_tools(
-            user_prompt=prompt_text,
+            user_prompt=_guardrail_user_prompt(profile, user_prompt),
             tools=tools,
             tool_executor=executor,
             max_rounds=effective_rounds,
+            system_prompt=system_prompt or "",
         ).strip()
     except Exception as e:  # noqa: BLE001
         logger.warning("LLM tool-use invoke failed (%s); falling back to plain text", e)
@@ -163,6 +157,65 @@ def invoke_llm_json_with_tools(
     if parsed is not None:
         return parsed
     logger.warning("LLM JSON (tool-use): no object parsed (len=%s)", len(text))
+    return {"_raw": text[:2000]}
+
+
+def invoke_llm_json_with_builtin_tools(
+    profile: RepoProfile,
+    user_prompt: str,
+    repo_root: Any,  # Path
+    *,
+    system_prompt: str | None = None,
+    read_only: bool = True,
+    max_rounds: int | None = None,
+) -> dict[str, Any]:
+    """Tool-use completion using Anthropic's built-in bash + text_editor tools.
+
+    Falls back to ``invoke_llm_json_with_tools`` (LangChain custom tools) if the
+    Anthropic SDK client cannot be constructed (missing credentials, etc.).
+    """
+    from pathlib import Path as _Path
+
+    region, _model_id = bedrock_config(profile)
+    if not region:
+        logger.warning("No AWS region; built-in tools unavailable")
+        return {"_error": "no_region"}
+
+    effective_rounds = (
+        max_rounds if max_rounds is not None else profile.subagents.max_tool_calls_per_agent
+    )
+
+    try:
+        from legacy_modernizer.integrations.anthropic_client import AnthropicBedrockClient
+
+        thinking = profile.bedrock.thinking
+        client = AnthropicBedrockClient(
+            region=region,
+            model_id=os.environ.get("BEDROCK_MODEL_ID") or profile.bedrock.model_id,
+            max_tokens=profile.bedrock.max_tokens,
+            read_timeout_sec=profile.guardrails.bedrock_timeout_sec,
+            thinking_enabled=thinking.enabled,
+            thinking_budget_tokens=thinking.budget_tokens,
+        )
+        text = client.invoke_with_builtin_tools(
+            user_prompt=_guardrail_user_prompt(profile, user_prompt),
+            system_prompt=system_prompt or "",
+            repo_root=_Path(str(repo_root)),
+            read_only=read_only,
+            max_rounds=effective_rounds,
+        ).strip()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(
+            "Built-in tools invoke failed (%s); falling back to LangChain tools", e
+        )
+        return {"_error": str(e)}
+
+    if not text:
+        return {"_error": "empty_response"}
+    parsed = parse_llm_json_object(text)
+    if parsed is not None:
+        return parsed
+    logger.warning("LLM JSON (built-in tools): no object parsed (len=%s)", len(text))
     return {"_raw": text[:2000]}
 
 

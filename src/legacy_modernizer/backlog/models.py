@@ -28,6 +28,10 @@ class BacklogTask(BaseModel):
     pr_url: str | None = None
     branch_name: str | None = None
     meta: dict = Field(default_factory=dict)
+    description: str = ""
+    """Human-readable statement of what this task should accomplish and why."""
+    implementation_notes: list[str] = Field(default_factory=list)
+    """Concrete steps or patterns the engineer should apply (from PatternSpec.migration_hints)."""
 
 
 class BacklogEnvelope(BaseModel):
