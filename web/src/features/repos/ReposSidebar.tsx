@@ -1,5 +1,5 @@
 import { LayoutDashboard, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -32,9 +32,19 @@ export function ReposSidebar({
   isOpen,
   onClose,
 }: ReposSidebarProps) {
+  const isMobileRef = useRef(false)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)')
+    isMobileRef.current = mq.matches
+    const handler = (e: MediaQueryListEvent) => { isMobileRef.current = e.matches }
+    mq.addEventListener('change', handler)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
+
   const handleSelect = (id: string) => {
     onSelectRepo(id)
-    onClose()
+    // Only auto-close the drawer on mobile; on desktop the sidebar stays open
+    if (isMobileRef.current) onClose()
   }
 
   return (
@@ -51,10 +61,18 @@ export function ReposSidebar({
       <aside
         className={[
           'flex flex-col border-r border-[#E4E8F0] bg-[#FAFBFD]',
-          'fixed inset-y-0 left-0 z-50 w-72 shadow-xl transition-transform duration-300 lg:static lg:z-auto lg:w-64 lg:shadow-none lg:transition-none',
-          isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
+          // Mobile: fixed overlay drawer with slide animation
+          'fixed inset-y-0 left-0 z-50 w-72 shadow-xl',
+          'transition-transform duration-300',
+          isOpen ? 'translate-x-0' : '-translate-x-full',
+          // Desktop: static in flow, collapse via width (pushes main content)
+          'lg:static lg:inset-auto lg:z-auto lg:shadow-none lg:translate-x-0',
+          'lg:overflow-hidden lg:transition-[width] lg:duration-300',
+          isOpen ? 'lg:w-64' : 'lg:w-0',
         ].join(' ')}
       >
+        {/* Fixed-width inner shell so content doesn't squish during the width-collapse animation */}
+        <div className="flex h-full w-72 flex-col lg:w-64">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-[#E4E8F0] px-4 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -179,6 +197,7 @@ export function ReposSidebar({
             Each repo stores its own profile, backlog, and run history.
           </p>
         </div>
+        </div>{/* end fixed-width inner shell */}
       </aside>
     </>
   )

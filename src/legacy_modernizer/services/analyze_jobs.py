@@ -79,6 +79,11 @@ def get_analyze_job(job_id: str) -> AnalyzeJob | None:
         return _jobs.get(job_id)
 
 
+def list_all_analyze_jobs() -> list[AnalyzeJob]:
+    with _registry_lock:
+        return list(_jobs.values())
+
+
 def start_analyze_job(repo_id: str, dry_run: bool) -> AnalyzeJob:
     if not _job_slot.acquire(blocking=False):
         msg = "Too many analyses running; retry shortly."

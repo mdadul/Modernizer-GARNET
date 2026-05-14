@@ -463,3 +463,8 @@ def start_agent_job(repo_id: str, body: AgentJobStartBody) -> AgentJob:
 def is_repo_agent_busy(repo_id: str) -> bool:
     with _registry_lock:
         return repo_id in _running_repo_ids
+
+
+def list_all_agent_jobs() -> list[AgentJob]:
+    with _registry_lock:
+        return list(_jobs.values())

@@ -11,9 +11,8 @@ import {
   GitPullRequest,
   HelpCircle,
   Info,
-  MoreHorizontal,
   PlayCircle,
-  Plus,
+  X,
 } from 'lucide-react'
 import { useState } from 'react'
 
@@ -41,11 +40,10 @@ type ColumnDef = {
   id: BoardTask['kanban_column']
   title: string
   blurb: string
-  /** Small status icon in column header */
   headerIcon: LucideIcon
   headerIconClass: string
-  /** Muted count chip */
   countChipClass: string
+  topBorderClass: string
   emptyHint: string
 }
 
@@ -56,7 +54,8 @@ const COLUMNS: ColumnDef[] = [
     blurb: 'Waiting in queue. The worker picks these up in priority order when it next runs.',
     headerIcon: CircleDashed,
     headerIconClass: 'text-[#9CA3AF]',
-    countChipClass: 'bg-[#ECEEF2] text-[#6B7280]',
+    countChipClass: 'bg-[#F3F4F6] text-[#6B7280]',
+    topBorderClass: 'border-t-[#D1D5DB]',
     emptyHint: 'No tasks in queue.',
   },
   {
@@ -64,8 +63,9 @@ const COLUMNS: ColumnDef[] = [
     title: 'In Progress',
     blurb: 'Worker is actively planning and writing code. Stages: Plan → Analyze → Architect → Engineer.',
     headerIcon: PlayCircle,
-    headerIconClass: 'text-[#CA8A04]',
+    headerIconClass: 'text-[#D97706]',
     countChipClass: 'bg-[#FEF9C3] text-[#854D0E]',
+    topBorderClass: 'border-t-[#FBBF24]',
     emptyHint: 'Nothing in flight.',
   },
   {
@@ -75,6 +75,7 @@ const COLUMNS: ColumnDef[] = [
     headerIcon: GitPullRequest,
     headerIconClass: 'text-[#16A34A]',
     countChipClass: 'bg-[#DCFCE7] text-[#166534]',
+    topBorderClass: 'border-t-[#4ADE80]',
     emptyHint: 'No open PRs here.',
   },
   {
@@ -84,6 +85,7 @@ const COLUMNS: ColumnDef[] = [
     headerIcon: CheckCircle2,
     headerIconClass: 'text-[#2563EB]',
     countChipClass: 'bg-[#DBEAFE] text-[#1E40AF]',
+    topBorderClass: 'border-t-[#60A5FA]',
     emptyHint: 'No completed tasks yet.',
   },
   {
@@ -93,6 +95,7 @@ const COLUMNS: ColumnDef[] = [
     headerIcon: AlertCircle,
     headerIconClass: 'text-[#DC2626]',
     countChipClass: 'bg-[#FEE2E2] text-[#991B1B]',
+    topBorderClass: 'border-t-[#F87171]',
     emptyHint: 'All clear — no blocked tasks.',
   },
 ]
@@ -168,16 +171,10 @@ function avatarHue(taskId: string): string {
   return `hsl(${h} 42% 46%)`
 }
 
-function formatUpdatedAt(iso: string): string {
-  if (!iso.trim()) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-}
 
 function priorityConfig(p: number): { short: string; dotClass: string; textClass: string } {
   if (p === 1) return { short: 'P1', dotClass: 'bg-[#EF4444]', textClass: 'text-[#DC2626]' }
-  if (p === 2) return { short: 'P2', dotClass: 'bg-[#CA8A04]', textClass: 'text-[#A16207]' }
+  if (p === 2) return { short: 'P2', dotClass: 'bg-[#F59E0B]', textClass: 'text-[#B45309]' }
   return { short: `P${p}`, dotClass: 'bg-[#3B82F6]', textClass: 'text-[#1D4ED8]' }
 }
 
@@ -204,18 +201,20 @@ function PipelineProgress({ meta }: { meta: Record<string, unknown> }) {
   const activeIdx = stageIndexFromMeta(meta)
 
   return (
-    <div className="mt-2.5">
-      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[#9CA3AF]">Pipeline</p>
+    <div className="mt-3">
+      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+        Pipeline
+      </p>
       <div className="flex items-center gap-0.5">
         {PIPELINE_STAGES.map((stage, i) => {
           const done = activeIdx >= 0 && i < activeIdx
           const active = i === activeIdx
           const pending = !done && !active
           return (
-            <div key={stage} className="flex flex-1 flex-col items-center gap-0.5">
+            <div key={stage} className="flex flex-1 flex-col items-center gap-1">
               <div
                 className={cn(
-                  'h-1 w-full rounded-full transition-colors',
+                  'h-1.5 w-full rounded-full transition-colors duration-300',
                   done && 'bg-[#3B82F6]',
                   active && 'animate-pulse bg-[#93C5FD] motion-reduce:animate-none',
                   pending && 'bg-[#E5E7EB]',
@@ -223,7 +222,7 @@ function PipelineProgress({ meta }: { meta: Record<string, unknown> }) {
               />
               <span
                 className={cn(
-                  'text-[8px] leading-none',
+                  'text-[9px] leading-none',
                   done && 'font-medium text-[#374151]',
                   active && 'font-semibold text-[#2563EB]',
                   pending && 'text-[#D1D5DB]',
@@ -239,7 +238,7 @@ function PipelineProgress({ meta }: { meta: Record<string, unknown> }) {
   )
 }
 
-// ── Task card (Linear-style: id row, avatar, title, pills, footer) ───────────
+// ── Task card ─────────────────────────────────────────────────────────────────
 
 function TaskCard({
   task,
@@ -270,22 +269,23 @@ function TaskCard({
           }
         }}
         className={cn(
-          'group cursor-pointer rounded-md border bg-white text-left shadow-sm ring-1 ring-black/[0.04] transition-shadow duration-150',
-          'hover:shadow-md hover:ring-black/[0.06]',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] focus-visible:ring-offset-2',
+          'group cursor-pointer rounded-xl border bg-white text-left shadow-sm transition-all duration-150',
+          'hover:-translate-y-0.5 hover:shadow-md',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4051BF] focus-visible:ring-offset-2',
           isAttention ? 'border-[#FECACA]' : 'border-[#E5E7EB]',
         )}
       >
-        <div className="px-3 pb-2.5 pt-2.5">
+        {/* Card body */}
+        <div className="px-3 pb-0 pt-3">
           <div className="flex items-start justify-between gap-2">
             <span
-              className="font-mono text-[11px] font-medium tabular-nums tracking-tight text-[#9CA3AF]"
+              className="font-mono text-[10px] font-medium tabular-nums tracking-tight text-[#9CA3AF]"
               title={task.task_id}
             >
-              {taskDisplayId(task.task_id)}
+              #{taskDisplayId(task.task_id)}
             </span>
             <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white shadow-inner"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white"
               style={{ backgroundColor: bg }}
               aria-hidden
             >
@@ -293,12 +293,14 @@ function TaskCard({
             </span>
           </div>
 
-          <p className="mt-1.5 text-[13px] font-semibold leading-snug text-[#111827]">{task.headline}</p>
+          <p className="mt-1.5 text-[13px] font-semibold leading-snug text-[#111827]">
+            {task.headline}
+          </p>
 
-          <div className="mt-2 flex flex-wrap items-center gap-1">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1">
             <span
               className={cn(
-                'inline-flex max-w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-[10px] font-medium',
+                'inline-flex max-w-full items-center gap-1 truncate rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
                 statusPillClass(task.status),
               )}
             >
@@ -307,26 +309,26 @@ function TaskCard({
 
             {task.pattern_id ? (
               <span
-                className="inline-flex max-w-[10rem] items-center gap-0.5 truncate rounded border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5563]"
+                className="inline-flex max-w-[10rem] items-center gap-0.5 truncate rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5563]"
                 title={task.pattern_id}
               >
-                <Box className="h-3 w-3 shrink-0 text-[#6B7280]" aria-hidden />
+                <Box className="h-3 w-3 shrink-0 text-[#9CA3AF]" aria-hidden />
                 {task.pattern_id}
               </span>
             ) : null}
 
-            <span className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] font-medium">
+            <span className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] font-medium">
               <span className={cn('h-2 w-2 shrink-0 rounded-full', prio.dotClass)} aria-hidden />
               <span className={cn('tabular-nums', prio.textClass)}>{prio.short}</span>
             </span>
 
-            <span className="inline-flex items-center gap-0.5 rounded border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] tabular-nums text-[#4B5563]">
+            <span className="inline-flex items-center gap-0.5 rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] tabular-nums text-[#4B5563]">
               <FileSearch className="h-3 w-3 shrink-0 text-[#9CA3AF]" aria-hidden />
               {task.findings_count}
             </span>
 
             {task.pr_url ? (
-              <span className="inline-flex items-center gap-0.5 rounded border border-[#DBEAFE] bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-medium text-[#1D4ED8]">
+              <span className="inline-flex items-center gap-0.5 rounded-md border border-[#DBEAFE] bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-medium text-[#1D4ED8]">
                 <GitPullRequest className="h-3 w-3 shrink-0" aria-hidden />1 PR
               </span>
             ) : null}
@@ -335,7 +337,7 @@ function TaskCard({
           {isDoing ? <PipelineProgress meta={task.meta} /> : null}
 
           {task.branch_name ? (
-            <div className="mt-2 flex items-center gap-1 text-[10px] text-[#6B7280]">
+            <div className="mt-2.5 flex items-center gap-1 text-[10px] text-[#6B7280]">
               <GitBranch className="h-3 w-3 shrink-0 text-[#9CA3AF]" aria-hidden />
               <span className="truncate font-mono" title={task.branch_name}>
                 {task.branch_name}
@@ -349,75 +351,78 @@ function TaskCard({
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-1.5 text-[11px] font-medium text-[#374151] transition hover:border-[#D1D5DB] hover:bg-white"
+              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-2 py-1.5 text-[11px] font-medium text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
             >
-              <GitPullRequest className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" aria-hidden />
+              <GitPullRequest className="h-3.5 w-3.5 shrink-0" aria-hidden />
               Open pull request
-              <ExternalLink className="h-3 w-3 shrink-0 opacity-50" aria-hidden />
+              <ExternalLink className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
             </a>
           ) : null}
 
           {task.last_error ? (
-            <div className="mt-2 flex gap-1.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1.5">
+            <div className="mt-2.5 flex gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2 py-2">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#DC2626]" aria-hidden />
               <p className="text-[11px] leading-relaxed text-[#991B1B]">{task.last_error}</p>
             </div>
           ) : null}
+        </div>
 
-          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#F3F4F6] pt-2">
-            {createdLine ? (
-              <span className="text-[11px] text-[#9CA3AF]">{createdLine}</span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] text-[#9CA3AF]">
-                <Clock className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
-                {timeAgo(task.meta.completed_at) ||
-                  timeAgo(task.meta.claimed_at) ||
-                  timeAgo(task.meta.updated_at) ||
-                  'No recent activity'}
-              </span>
-            )}
-            <span className="text-[11px] font-medium text-[#D1D5DB] transition-colors group-hover:text-[#6B7280]">
-              View
+        {/* Tinted footer strip */}
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-b-xl bg-[#F9FAFB] px-3 py-2">
+          {createdLine ? (
+            <span className="text-[10px] text-[#9CA3AF]">{createdLine}</span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] text-[#9CA3AF]">
+              <Clock className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
+              {timeAgo(task.meta.completed_at) ||
+                timeAgo(task.meta.claimed_at) ||
+                timeAgo(task.meta.updated_at) ||
+                'No recent activity'}
             </span>
-          </div>
+          )}
+          <span className="text-[10px] font-medium text-[#D1D5DB] transition-colors group-hover:text-[#4051BF]">
+            View →
+          </span>
         </div>
       </div>
     </li>
   )
 }
 
-// ── Legend / how-it-works banner ──────────────────────────────────────────────
+// ── Pipeline legend banner ────────────────────────────────────────────────────
 
 function PipelineLegend({ onDismiss }: { onDismiss: () => void }) {
   return (
-    <div className="relative rounded-lg border border-[#E5E7EB] bg-white px-4 py-3.5 shadow-sm">
+    <div className="relative overflow-hidden rounded-xl border border-[#C7CCEE] bg-gradient-to-r from-[#EEF0FB] to-white px-4 py-3.5 shadow-sm">
       <button
         type="button"
         onClick={onDismiss}
-        className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded text-[#9CA3AF] hover:text-[#374151]"
+        className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-md text-[#9CA3AF] transition hover:bg-black/[0.06] hover:text-[#374151]"
         aria-label="Dismiss"
       >
-        ×
+        <X className="h-3.5 w-3.5" />
       </button>
-      <div className="flex items-start gap-2.5">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#3B82F6]" aria-hidden />
+      <div className="flex items-start gap-3">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#4051BF]/10">
+          <Info className="h-4 w-4 text-[#4051BF]" aria-hidden />
+        </div>
         <div>
-          <p className="text-xs font-semibold text-[#111827]">How the task board works</p>
+          <p className="text-xs font-semibold text-[#1A2332]">How the task board works</p>
           <p className="mt-1 text-[11px] leading-relaxed text-[#6B7280]">
             After running <strong>Live Analysis</strong>, discovered findings become tasks here. The
-            worker picks <strong>Todo</strong> by priority, runs <em>Plan → Analyze → Architect →
-            Engineer → PR</em>, then opens a pull request. Tasks with a PR sit in{' '}
-            <strong>In Review</strong>; merged work is <strong>Done</strong>. Failures land in{' '}
-            <strong>Needs attention</strong>.
+            worker picks <strong>Todo</strong> by priority, runs{' '}
+            <em>Plan → Analyze → Architect → Engineer → PR</em>, then opens a pull request. Tasks
+            with a PR sit in <strong>In Review</strong>; merged work is <strong>Done</strong>.
+            Failures land in <strong>Needs attention</strong>.
           </p>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {PIPELINE_STAGES.map((s, i) => (
               <span key={s} className="flex items-center gap-1">
-                <span className="rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 text-[10px] font-medium text-[#374151]">
+                <span className="rounded-md border border-[#C7CCEE] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#4051BF]">
                   {s}
                 </span>
                 {i < PIPELINE_STAGES.length - 1 && (
-                  <span className="text-[10px] text-[#D1D5DB]">→</span>
+                  <span className="text-[10px] text-[#C7CCEE]">→</span>
                 )}
               </span>
             ))}
@@ -428,15 +433,23 @@ function PipelineLegend({ onDismiss }: { onDismiss: () => void }) {
   )
 }
 
+// ── Hint banner ───────────────────────────────────────────────────────────────
+
+function HintBanner({ hint }: { hint: string }) {
+  return (
+    <div className="flex gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3">
+      <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" aria-hidden />
+      <p className="text-sm leading-relaxed text-[#854D0E]">{hint}</p>
+    </div>
+  )
+}
+
 // ── Main TaskBoard ────────────────────────────────────────────────────────────
 
 export function TaskBoard({
   repoId,
   tasks,
   hint,
-  updatedAt,
-  backlogPath,
-  runsLogPath,
   isLoading,
   isError,
   errorMessage,
@@ -444,9 +457,6 @@ export function TaskBoard({
   repoId: string | null
   tasks: BoardTask[]
   hint: string
-  updatedAt: string
-  backlogPath: string
-  runsLogPath?: string
   isLoading: boolean
   isError: boolean
   errorMessage: string | null
@@ -457,46 +467,58 @@ export function TaskBoard({
   const byCol = (col: BoardTask['kanban_column']) => tasks.filter((t) => t.kanban_column === col)
 
   const columnStripClass = cn(
-    'snap-x snap-mandatory pb-2',
+    'snap-x snap-mandatory',
     '[-ms-overflow-style:none] [scrollbar-width:thin]',
     '[&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[#C8CDE0]',
-    'flex gap-4 overflow-x-auto',
-    'xl:grid xl:grid-cols-5 xl:gap-4 xl:overflow-visible xl:pb-0 xl:snap-none',
+    'flex gap-3 overflow-x-auto pb-3',
+    'xl:grid xl:grid-cols-5 xl:gap-3 xl:overflow-visible xl:pb-0 xl:snap-none',
+  )
+
+  // Shared column width classes
+  const colWidthClass = cn(
+    'w-[84vw] shrink-0 snap-start',
+    'sm:w-[48vw]',
+    'md:w-[34vw]',
+    'lg:w-[24vw]',
+    'xl:w-auto xl:min-w-[180px]',
   )
 
   // ── Loading skeleton ─────────────────────────────────────────────────────
 
   if (isLoading) {
     return (
-      <div
-        className={cn(
-          columnStripClass,
-          'rounded-xl border border-[#E5E7EB] bg-[#F4F5F7] p-3 sm:p-4',
-        )}
-        role="status"
-        aria-busy="true"
-        aria-label="Loading backlog"
-      >
-        {COLUMNS.map((col) => (
-          <div
-            key={col.id}
-            className="flex w-[min(90vw,280px)] shrink-0 snap-start flex-col gap-3 sm:w-[280px] xl:w-auto xl:min-h-[28rem]"
-          >
-            <div className="flex items-center justify-between px-0.5">
-              <div className="h-4 w-28 animate-pulse rounded-md bg-[#E5E7EB] motion-reduce:animate-none" />
-              <div className="h-6 w-14 animate-pulse rounded-md bg-[#E5E7EB] motion-reduce:animate-none" />
+      <div className="px-4 pb-4 pt-3 sm:px-6">
+        <div
+          className={columnStripClass}
+          role="status"
+          aria-busy="true"
+          aria-label="Loading backlog"
+        >
+          {COLUMNS.map((col) => (
+            <div
+              key={col.id}
+              className={cn(
+                colWidthClass,
+                'flex flex-col rounded-xl border border-[#E5E7EB] bg-white shadow-sm border-t-2',
+                col.topBorderClass,
+              )}
+            >
+              <div className="flex items-center justify-between p-3">
+                <div className="h-3.5 w-24 animate-pulse rounded-md bg-[#E5E7EB] motion-reduce:animate-none" />
+                <div className="h-5 w-8 animate-pulse rounded-full bg-[#E5E7EB] motion-reduce:animate-none" />
+              </div>
+              <div className="space-y-2 px-3 pb-3">
+                {[1, 0.85, 0.7].map((o, i) => (
+                  <div
+                    key={i}
+                    className="h-[5rem] animate-pulse rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] motion-reduce:animate-none"
+                    style={{ opacity: o }}
+                  />
+                ))}
+              </div>
             </div>
-            <div className="space-y-2">
-              {[1, 0.85, 0.7].map((o, i) => (
-                <div
-                  key={i}
-                  className="h-[4.5rem] animate-pulse rounded-md border border-[#E5E7EB] bg-white motion-reduce:animate-none"
-                  style={{ opacity: o }}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     )
   }
@@ -505,55 +527,32 @@ export function TaskBoard({
 
   if (isError) {
     return (
-      <div className="flex gap-3 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] p-4">
-        <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" aria-hidden />
-        <div>
-          <p className="font-semibold text-[#DC2626]">Could not load the board</p>
-          <p className="mt-1 text-sm text-[#B91C1C]">{errorMessage ?? 'Unknown error'}</p>
+      <div className="mx-4 mt-3 sm:mx-6">
+        <div className="flex gap-3 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] p-4">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" aria-hidden />
+          <div>
+            <p className="font-semibold text-[#DC2626]">Could not load the board</p>
+            <p className="mt-1 text-sm text-[#B91C1C]">{errorMessage ?? 'Unknown error'}</p>
+          </div>
         </div>
       </div>
     )
   }
 
-  const updatedLabel = formatUpdatedAt(updatedAt)
-
   return (
-    <div className="space-y-3">
-      {hint ? (
-        <div className="flex gap-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3">
-          <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#CA8A04]" aria-hidden />
-          <p className="text-sm leading-relaxed text-[#854D0E]">{hint}</p>
-        </div>
-      ) : null}
+    <div className="flex flex-col gap-3 px-4 pb-6 pt-3 sm:px-6">
+      {hint ? <HintBanner hint={hint} /> : null}
 
       {legendVisible && tasks.length === 0 && (
         <PipelineLegend onDismiss={() => setLegendVisible(false)} />
       )}
 
-      <div className="rounded-xl border border-[#E5E7EB] bg-[#F4F5F7] p-3 shadow-sm sm:p-4">
-        <div className="mb-3 flex flex-col gap-1.5 border-b border-[#E5E7EB] pb-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-[#6B7280]">
-            <span>
-              <span className="font-semibold text-[#111827]">{tasks.length}</span> tasks
-            </span>
-            {updatedLabel ? (
-              <span className="text-[11px] text-[#9CA3AF]">Synced {updatedLabel}</span>
-            ) : null}
-          </div>
-          <div className="min-w-0 space-y-0.5 sm:text-right">
-            {backlogPath ? (
-              <p className="truncate font-mono text-[10px] text-[#9CA3AF]" title={backlogPath}>
-                {backlogPath}
-              </p>
-            ) : null}
-            {runsLogPath ? (
-              <p className="truncate font-mono text-[10px] text-[#9CA3AF]" title={runsLogPath}>
-                runs · {runsLogPath}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
+      {/* Column strip — relative wrapper enables the right-edge fade affordance */}
+      <div className="relative">
+        {/* Scroll-fade: gradient mask hints at more columns on mobile; hidden at xl */}
+        <div
+          className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-[#F7F8FA] to-transparent xl:hidden"
+          aria-hidden />
         <div className={columnStripClass}>
           {COLUMNS.map((col) => {
             const items = byCol(col.id)
@@ -562,44 +561,50 @@ export function TaskBoard({
               <div
                 key={col.id}
                 className={cn(
-                  'flex w-[min(90vw,280px)] shrink-0 snap-start flex-col xl:min-h-[min(32rem,72vh)]',
-                  'sm:w-[280px] xl:h-full xl:w-auto',
+                  colWidthClass,
+                  'flex flex-col rounded-xl border border-[#E5E7EB] bg-white shadow-sm border-t-2',
+                  col.topBorderClass
                 )}
               >
-                <div className="mb-3 flex min-h-9 items-center justify-between gap-2 px-0.5" title={col.blurb}>
+                {/* Column header */}
+                <div
+                  className="flex items-center justify-between gap-2 px-3 py-2.5"
+                  title={col.blurb}
+                >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <HeaderIcon className={cn('h-4 w-4 shrink-0', col.headerIconClass)} aria-hidden />
-                    <h3 className="truncate text-[13px] font-semibold tracking-tight text-[#374151]">
+                    <HeaderIcon className={cn('h-3.5 w-3.5 shrink-0', col.headerIconClass)} aria-hidden />
+                    <h3 className="truncate text-[12px] font-semibold tracking-tight text-[#374151]">
                       {col.title}
                     </h3>
-                    <span
-                      className={cn(
-                        'shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums',
-                        col.countChipClass,
-                      )}
-                    >
-                      {items.length}
-                    </span>
                   </div>
-                  <div className="flex shrink-0 items-center text-[#9CA3AF]" aria-hidden="true">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-black/[0.04]">
-                      <MoreHorizontal className="h-4 w-4" />
-                    </span>
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-black/[0.04]">
-                      <Plus className="h-4 w-4" />
-                    </span>
-                  </div>
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+                      col.countChipClass
+                    )}
+                  >
+                    {items.length}
+                  </span>
                 </div>
 
-                <ScrollArea className="h-[min(26rem,56vh)] min-h-0 flex-1 xl:h-[min(30rem,68vh)]">
-                  <div className="pr-2 pt-0.5">
+                {/* Divider */}
+                <div className="mx-3 border-t border-[#F3F4F6]" />
+
+                {/* Task list — fills remaining viewport height dynamically */}
+                <ScrollArea
+                  className="min-h-[12rem] flex-1"
+                  style={{ height: 'calc(100dvh - 230px)' }}
+                >
+                  <div className="space-y-2 p-2">
                     {items.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#D1D5DB] bg-white/70 py-12 text-center">
-                        <HeaderIcon className={cn('h-5 w-5 opacity-50', col.headerIconClass)} aria-hidden />
-                        <p className="mt-2 text-xs font-medium text-[#9CA3AF]">Empty</p>
-                        <p className="mt-1 max-w-[12rem] px-2 text-[11px] leading-relaxed text-[#9CA3AF]">
-                          {col.emptyHint}
-                        </p>
+                      <div
+                        className="flex flex-col items-center justify-center gap-2 text-center"
+                        style={{ height: 'calc(100dvh - 280px)', minHeight: '8rem' }}
+                      >
+                        <HeaderIcon
+                          className={cn('h-7 w-7 opacity-[0.12]', col.headerIconClass)}
+                          aria-hidden />
+                        <p className="text-xs text-[#9CA3AF]">{col.emptyHint}</p>
                       </div>
                     ) : (
                       <ul className="flex flex-col gap-2">
@@ -608,8 +613,7 @@ export function TaskBoard({
                             key={t.task_id}
                             task={t}
                             col={col}
-                            onSelect={() => setDetailTaskId(t.task_id)}
-                          />
+                            onSelect={() => setDetailTaskId(t.task_id)} />
                         ))}
                       </ul>
                     )}

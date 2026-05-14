@@ -40,8 +40,18 @@ def _latest_pr_number_from_backlog(backlog_path: Path, runs_path: Path) -> int |
 
 
 def _use_gh_for_github(profile: RepoProfile) -> bool:
-    """Local MVP: when profile enables GitHub CLI, use ``gh api`` (``gh auth``) instead of PAT."""
-    return bool(profile.github.use_gh_cli) and gh_available()
+    """Return True if ``gh`` CLI should handle API calls for this run.
+
+    Mirrors the auto-detection in worker._resolve_github_push_mode:
+    prefer gh CLI when use_gh_cli=True and gh is on PATH, or auto-upgrade when
+    no token is available but gh is present.
+    """
+    gh_on_path = gh_available()
+    if profile.github.use_gh_cli:
+        return gh_on_path
+    # Auto-upgrade: no token but gh is available
+    token = resolve_token()
+    return (not token) and gh_on_path
 
 
 def iter_pr_review_events(

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path
 from typing import Any
 
+from langchain_core.tools import BaseTool
 from langsmith import traceable
 
 from legacy_modernizer.graphs.json_response import parse_llm_json_object
@@ -100,13 +100,15 @@ def invoke_llm_json(
 def invoke_llm_with_tools(
     profile: RepoProfile,
     user_prompt: str,
-    repo_root: Path,
-    tools: list[dict[str, Any]],
+    tools: list[BaseTool],
     *,
     system_prompt: str | None = None,
     max_rounds: int | None = None,
 ) -> str:
     """Agentic tool-use completion loop; returns final assistant text after all tool calls.
+
+    Each ``BaseTool`` in ``tools`` already has ``repo_root`` and ``profile`` bound via its
+    factory closure — the executor only needs the list and the call cap.
 
     Falls back to plain ``invoke_llm_text`` when tools list is empty or region unavailable.
     """
@@ -122,7 +124,7 @@ def invoke_llm_with_tools(
     effective_rounds = (
         max_rounds if max_rounds is not None else profile.subagents.max_tool_calls_per_agent
     )
-    executor = ToolExecutor(repo_root=repo_root, profile=profile)
+    executor = ToolExecutor(tools=tools, cap=effective_rounds)
 
     try:
         client = _make_client(profile, region)
@@ -146,14 +148,13 @@ def invoke_llm_with_tools(
 def invoke_llm_json_with_tools(
     profile: RepoProfile,
     user_prompt: str,
-    repo_root: Path,
-    tools: list[dict[str, Any]],
+    tools: list[BaseTool],
     *,
     system_prompt: str | None = None,
 ) -> dict[str, Any]:
     """Tool-use completion that parses JSON from the final text response."""
     text = invoke_llm_with_tools(
-        profile, user_prompt, repo_root, tools, system_prompt=system_prompt
+        profile, user_prompt, tools, system_prompt=system_prompt
     )
     if not text:
         return {"_error": "empty_response"}
