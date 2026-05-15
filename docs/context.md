@@ -725,3 +725,43 @@ For deeper dives, refer to the existing docs:
 - [deployment-server.md](deployment-server.md) — Local server setup step-by-step
 - [deployment.md](deployment.md) — GitHub Actions deployment with AWS OIDC
 - [repos/README.md](repos/README.md) — How to write per-repo pattern documentation for agents
+
+
+┌──────────────────────────┬─────────────┬────────────────────────────────────────────────────────┐
+  │        Middleware        │   Agents    │                          Why                           │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │ ModelRetryMiddleware     │ All         │ Bedrock has transient failures (throttling, network).  │
+  │                          │             │ Essential for production reliability.                  │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │ ModelCallLimitMiddleware │ All         │ Prevents runaway agents in large codebases. A planner  │
+  │                          │             │ on a 500-file repo can loop indefinitely.              │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │                          │ Planner,    │ Both accumulate massive context — planner reads the    │
+  │ SummarizationMiddleware  │ Engineer    │ whole tree, engineer accumulates file reads + linter   │
+  │                          │             │ output + test results.                                 │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │ ContextEditingMiddleware │ Engineer    │ Old tool results (file reads from 10 turns ago) are    │
+  │                          │             │ stale noise. Clear them, keep the last 3–5.            │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │                          │             │ run_linter and run_tests can fail transiently (process │
+  │ ToolRetryMiddleware      │ Engineer    │  lock, missing dep). Retry 2–3x before surfacing the   │
+  │                          │             │ error.                                                 │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │                          │             │ Engineer makes actual file writes — highest-stakes     │
+  │ HumanInTheLoopMiddleware │ Engineer    │ operation. Pause for approval before write_file /      │
+  │                          │             │ edit_file.                                             │
+  ├──────────────────────────┼─────────────┼────────────────────────────────────────────────────────┤
+  │                          │             │ Architect produces a multi-step plan; giving it a      │
+  │ TodoListMiddleware       │ Architect   │ write_todos tool helps it track which patches are      │
+  │                          │             │ pending.                                               │
+  └──────────────────────────┴─────────────┴────────────────────────────────────────────────────────┘
+
+
+
+  bedrock:
+  region: us-east-1
+  engineer_model_id: "us.anthropic.claude-sonnet-4-6"   # heavy
+  architect_model_id: "us.anthropic.claude-sonnet-4-6"  # heavy
+  analyst_model_id: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"  # medium
+  planner_model_id: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"  # medium
+  discovery_model_id: "us.anthropic.claude-haiku-4-5-20251001-v1:0" # light

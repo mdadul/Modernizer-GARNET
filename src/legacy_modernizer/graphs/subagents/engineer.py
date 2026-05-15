@@ -10,8 +10,9 @@ from typing import Any
 
 from legacy_modernizer.backlog.models import BacklogTask, Finding
 from legacy_modernizer.graphs.llm_utils import (
+    get_role_model_id,
     invoke_llm_json,
-    invoke_llm_json_with_tools,
+    invoke_llm_json_with_middleware,
     maybe_repair_llm_json,
 )
 from legacy_modernizer.graphs.repo_prefetch import build_engineer_prefetch_block
@@ -405,6 +406,7 @@ def _invoke_engineer_round(
     task_intent: str = "",
     extra_findings: list[Finding] | None = None,
     test_feedback: str = "",
+    model_id: str | None = None,
 ) -> dict[str, Any]:
     raw_ft = (architect_payload or {}).get("files_to_touch") or []
     ft = [x for x in raw_ft if isinstance(x, str)]
@@ -468,17 +470,19 @@ File context:
 """
     use_tools = profile.subagents.enabled
     if use_tools:
-        data = invoke_llm_json_with_tools(
-            profile, user, make_engineer_tools(repo_root, profile), system_prompt=system
+        data = invoke_llm_json_with_middleware(
+            profile, user, make_engineer_tools(repo_root, profile), system_prompt=system,
+            model_id=model_id, role="engineer",
         )
     else:
-        data = invoke_llm_json(profile, user, system_prompt=system)
+        data = invoke_llm_json(profile, user, system_prompt=system, model_id=model_id)
 
     data = maybe_repair_llm_json(
         profile,
         data,
         system_prompt=system,
         original_task_hint=user[:12000],
+        model_id=model_id,
     )
     try:
         parsed = parse_engineer_output(data)
@@ -533,6 +537,7 @@ def _run_self_review(
     task_intent: str,
     arch_files: list[Any],
     finding_rel: str,
+    model_id: str | None = None,
 ) -> list[dict[str, str]]:
     """One-pass self-review: read changed files, verify against plan, return corrected changes."""
     subtasks = (architect_payload or {}).get("subtasks") or []
@@ -561,14 +566,17 @@ Refactoring plan:
 5. If you find gaps, fix them and output the corrected file_changes.
 """
     try:
-        data = invoke_llm_json_with_tools(
+        data = invoke_llm_json_with_middleware(
             profile,
             user,
             make_engineer_tools(repo_root, profile),
             system_prompt=_SELF_REVIEW_SYSTEM,
+            model_id=model_id,
+            role="engineer",
         )
         data = maybe_repair_llm_json(
-            profile, data, system_prompt=_SELF_REVIEW_SYSTEM, original_task_hint=user[:12000]
+            profile, data, system_prompt=_SELF_REVIEW_SYSTEM, original_task_hint=user[:12000],
+            model_id=model_id,
         )
     except Exception as exc:
         logger.warning("engineer self-review failed: %s", exc)
@@ -633,6 +641,7 @@ def _retry_empty_changes(
     prefetch_block: str,
     task_intent: str,
     extra_findings: list[Finding],
+    model_id: str | None = None,
 ) -> dict[str, Any]:
     """Single retry when the first attempt produced an empty file_changes array."""
     hint = (
@@ -658,6 +667,7 @@ def _retry_empty_changes(
         subtask_hint=hint,
         task_intent=task_intent,
         extra_findings=extra_findings,
+        model_id=model_id,
     )
 
 
@@ -676,6 +686,7 @@ def _run_test_generation(
     refactoring_plan: str,
     task_intent: str,
     finding_rel: str,
+    model_id: str | None = None,
 ) -> list[dict[str, str]]:
     """Run a dedicated test-generation pass after engineering. Returns test file changes only."""
     changed_paths = [c.get("path", "") for c in changes if isinstance(c, dict)]
@@ -705,14 +716,17 @@ Test strategy from Architect:
 5. Call `run_tests` to validate your test file before finalizing.
 """
     try:
-        data = invoke_llm_json_with_tools(
+        data = invoke_llm_json_with_middleware(
             profile,
             user,
             make_engineer_tools(repo_root, profile),
             system_prompt=_SYSTEM_TEST_GEN,
+            model_id=model_id,
+            role="engineer_test",
         )
         data = maybe_repair_llm_json(
-            profile, data, system_prompt=_SYSTEM_TEST_GEN, original_task_hint=user[:12000]
+            profile, data, system_prompt=_SYSTEM_TEST_GEN, original_task_hint=user[:12000],
+            model_id=model_id,
         )
     except Exception as exc:
         logger.warning("engineer test-gen failed: %s", exc)
@@ -800,6 +814,7 @@ def run_engineer(
                 f"- {n}" for n in task.implementation_notes
             ) + "\n"
 
+    model_id = get_role_model_id(profile, "engineer")
     confidence: float = 0.0
 
     if not profile.subagents.enabled:
@@ -811,12 +826,13 @@ def run_engineer(
             f" line {finding.line}.\n"
             f"Snippet: {finding.snippet[:800]}\n{extra_block}\nContext:\n{ctx}\n\n{prefetch}\n{mod}"
         )
-        data = invoke_llm_json(profile, user, system_prompt=system)
+        data = invoke_llm_json(profile, user, system_prompt=system, model_id=model_id)
         data = maybe_repair_llm_json(
             profile,
             data,
             system_prompt=system,
             original_task_hint=user[:12000],
+            model_id=model_id,
         )
         try:
             parsed = parse_engineer_output(data)
@@ -856,6 +872,7 @@ def run_engineer(
                     linter_feedback=linter_fb,
                     task_intent=task_intent,
                     extra_findings=extra_findings,
+                    model_id=model_id,
                 )
                 for ch in out.get("file_changes") or []:
                     if isinstance(ch, dict) and isinstance(ch.get("path"), str):
@@ -886,6 +903,7 @@ def run_engineer(
                 subtask_hint="",
                 task_intent=task_intent,
                 extra_findings=extra_findings,
+                model_id=model_id,
             )
             merged_changes = out.get("file_changes") or []
             summary = str(out.get("summary", ""))
@@ -916,6 +934,7 @@ def run_engineer(
                 prefetch_block=prefetch,
                 task_intent=task_intent,
                 extra_findings=extra_findings,
+                model_id=model_id,
             )
             merged_changes = retry_out.get("file_changes") or []
             if merged_changes:
@@ -981,6 +1000,7 @@ def run_engineer(
             task_intent=task_intent,
             arch_files=ft_list,
             finding_rel=finding.file_path,
+            model_id=model_id,
         )
 
     # Optional test-generation pass: creates/updates test files for changed source.
@@ -999,6 +1019,7 @@ def run_engineer(
             refactoring_plan=refactoring_plan,
             task_intent=task_intent,
             finding_rel=finding.file_path,
+            model_id=model_id,
         )
         if test_changes:
             # Sanitize test changes separately — no Architect scope restriction for test files.

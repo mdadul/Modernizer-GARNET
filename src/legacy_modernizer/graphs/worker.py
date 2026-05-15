@@ -8,13 +8,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from langchain_core.messages import HumanMessage
 from langgraph.graph import END, START, StateGraph
 
 from legacy_modernizer.backlog.json_store import JsonBacklogStore
 from legacy_modernizer.backlog.models import BacklogTask, WorkerRunRecord
 from legacy_modernizer.backlog.recovery import fail_stuck_in_progress_tasks
 from legacy_modernizer.graphs.agent_branch import format_agent_branch
-from legacy_modernizer.graphs.subagents import run_analyst, run_architect, run_engineer, run_planner
+from legacy_modernizer.graphs.subagents import run_engineer
+from legacy_modernizer.graphs.subagents.code_reviewer import run_code_reviewer
+from legacy_modernizer.graphs.supervisor import build_supervisor
 from legacy_modernizer.integrations.gh_cli import (
     gh_available,
     gh_create_issue_comment,
@@ -188,105 +191,92 @@ def _route_after_gate(state: dict[str, Any]) -> str:
     if not state.get("go"):
         return "finalize_no_pr"
     profile = state["profile"]
-    if profile.subagents.enabled and profile.subagents.planner_enabled:
-        return "planner"
     if profile.subagents.enabled:
-        return "analyst"
+        return "supervisor"
     return "engineer"
 
 
-def _planner_node(state: dict[str, Any]) -> dict[str, Any]:
+def _supervisor_node(state: dict[str, Any]) -> dict[str, Any]:
     profile = state["profile"]
     repo_root = Path(state["repo_root"])
     task: BacklogTask = state["task"]
     impact = state["impact"]
     dry_run = bool(state.get("dry_run"))
+    finding = task.findings[0] if task.findings else None
     try:
-        out = run_planner(profile, repo_root, task, impact, dry_run=dry_run)
-        return {**state, **out}
-    except Exception as exc:
-        logger.error("planner node failed — continuing without planner context: %s", exc, exc_info=True)
-        return {**state, "planner_payload": None, "planner_error": str(exc)}
-
-
-def _analyst_node(state: dict[str, Any]) -> dict[str, Any]:
-    profile = state["profile"]
-    repo_root = Path(state["repo_root"])
-    task: BacklogTask = state["task"]
-    impact = state["impact"]
-    dry_run = bool(state.get("dry_run"))
-    planner_payload = state.get("planner_payload")
-    try:
-        out = run_analyst(
-            profile,
-            repo_root,
-            task,
-            impact,
-            dry_run=dry_run,
-            planner_payload=planner_payload,
+        supervisor, store, ctx = build_supervisor(
+            profile, repo_root, task, impact, dry_run=dry_run
         )
-        merged = {**state, **out}
-        if not out.get("analyst_go", True):
+        user_msg = (
+            f"Orchestrate modernization for task {task.task_id}.\n"
+            f"Pattern: {task.pattern_id}\n"
+            f"File: {finding.file_path if finding else '(none)'}\n"
+            "Call planner_tool → analyst_tool → architect_tool (if go) → engineer_tool (if go)."
+        )
+        supervisor.invoke(
+            {"messages": [HumanMessage(user_msg)]},
+            config={"configurable": {"context": ctx}},
+        )
+
+        def _get(key: str) -> Any:
+            item = store.get(("pipeline", task.task_id), key)
+            return item.value if item else None
+
+        planner_payload = _get("planner_payload") or {}
+        analyst_report = _get("analyst_report") or {}
+        analyst_go_val = _get("analyst_go")
+        analyst_go = analyst_go_val if analyst_go_val is not None else True
+        architect_payload = _get("architect_payload") or {}
+        engineer_output = _get("engineer_output") or {}
+
+        file_changes = engineer_output.get("file_changes") or []
+        refactoring_plan = str(architect_payload.get("refactoring_plan") or "")
+        refactor_summary = str(engineer_output.get("refactor_summary") or "")
+        scope_relaxed = bool(engineer_output.get("scope_relaxed"))
+
+        merged: dict[str, Any] = {
+            **state,
+            "planner_payload": planner_payload,
+            "analyst_report": analyst_report,
+            "analyst_go": analyst_go,
+            "architect_payload": architect_payload,
+            "file_changes": file_changes,
+            "refactoring_plan": refactoring_plan,
+            "refactor_summary": refactor_summary,
+            "scope_relaxed": scope_relaxed,
+        }
+        if not analyst_go:
             reasons = list(state.get("gate_reasons") or [])
             reasons.append("analyst_veto")
             merged["gate_reasons"] = reasons
             merged["go"] = False
         return merged
     except Exception as exc:
-        logger.error("analyst node failed: %s", exc, exc_info=True)
-        reasons = list(state.get("gate_reasons") or []) + ["analyst_error"]
+        logger.error("supervisor node failed: %s", exc, exc_info=True)
         return {
             **state,
+            "planner_payload": None,
+            "analyst_report": {},
             "analyst_go": False,
-            "analyst_error": str(exc),
-            "gate_reasons": reasons,
-            "go": False,
-        }
-
-
-def _route_after_analyst(state: dict[str, Any]) -> str:
-    if state.get("analyst_go", True):
-        return "architect"
-    return "finalize_no_pr"
-
-
-def _architect_node(state: dict[str, Any]) -> dict[str, Any]:
-    profile = state["profile"]
-    repo_root = Path(state["repo_root"])
-    task: BacklogTask = state["task"]
-    impact = state["impact"]
-    dry_run = bool(state.get("dry_run"))
-    analyst_report = state.get("analyst_report") or {}
-    planner_payload = state.get("planner_payload")
-    try:
-        out = run_architect(
-            profile,
-            repo_root,
-            task,
-            impact,
-            analyst_report,
-            dry_run=dry_run,
-            planner_payload=planner_payload,
-            analyst_go=state.get("analyst_go", True),
-        )
-        return {**state, **out}
-    except Exception as exc:
-        logger.error("architect node failed: %s", exc, exc_info=True)
-        reasons = list(state.get("gate_reasons") or []) + ["architect_error"]
-        return {
-            **state,
-            "refactoring_plan": "",
             "architect_payload": {},
-            "architect_error": str(exc),
-            "gate_reasons": reasons,
+            "file_changes": [],
+            "refactoring_plan": "",
+            "refactor_summary": "",
+            "scope_relaxed": False,
+            "supervisor_error": str(exc),
             "go": False,
+            "gate_reasons": list(state.get("gate_reasons") or []) + ["supervisor_error"],
         }
 
 
-def _route_after_architect(state: dict[str, Any]) -> str:
-    if state.get("architect_error"):
+def _route_after_supervisor(state: dict[str, Any]) -> str:
+    if not state.get("analyst_go", True) or state.get("supervisor_error"):
         return "finalize_no_pr"
-    return "engineer"
+    if state.get("engineer_error"):
+        return "finalize_dry"
+    if not state.get("file_changes"):
+        return "finalize_no_pr"
+    return "code_review"
 
 
 def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -318,6 +308,57 @@ def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
             "scope_relaxed": False,
             "engineer_error": str(exc),
         }
+
+
+def _code_review_node(state: dict[str, Any]) -> dict[str, Any]:
+    profile: RepoProfile = state["profile"]
+    if not profile.subagents.code_review_enabled:
+        return {**state, "code_review_approved": True, "code_review_feedback": ""}
+    file_changes = state.get("file_changes") or []
+    if not file_changes:
+        return {**state, "code_review_approved": True, "code_review_feedback": ""}
+    repo_root = Path(state["repo_root"])
+    task: BacklogTask = state["task"]
+    impact = state.get("impact")
+    architect_payload = state.get("architect_payload") or {}
+    dry_run = bool(state.get("dry_run"))
+    try:
+        result = run_code_reviewer(
+            profile,
+            repo_root,
+            task,
+            impact,
+            file_changes=file_changes,
+            architect_payload=architect_payload,
+            dry_run=dry_run,
+        )
+        approved = result.get("approved", True)
+        feedback = result.get("feedback", "")
+        reasons = list(state.get("gate_reasons") or [])
+        if not approved:
+            reasons.append("code_review_rejected")
+        logger.info(
+            "worker.code_review: approved=%s scope_violation=%s",
+            approved,
+            result.get("scope_violation"),
+        )
+        return {
+            **state,
+            "code_review_approved": approved,
+            "code_review_feedback": feedback,
+            "gate_reasons": reasons,
+        }
+    except Exception as exc:
+        logger.warning("code_review_node failed (pass-through): %s", exc, exc_info=True)
+        return {**state, "code_review_approved": True, "code_review_feedback": ""}
+
+
+def _route_after_code_review(state: dict[str, Any]) -> str:
+    if not state.get("code_review_approved", True):
+        return "finalize_no_pr"
+    if state.get("dry_run"):
+        return "finalize_dry"
+    return "pr"
 
 
 def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
@@ -729,7 +770,7 @@ def _route_after_engineer(state: dict[str, Any]) -> str:
         return "finalize_dry"
     if not state.get("file_changes"):
         return "finalize_no_pr"
-    return "pr"
+    return "code_review"
 
 
 def _finalize_dry(state: dict[str, Any]) -> dict[str, Any]:
@@ -758,10 +799,9 @@ def build_worker_graph() -> Any:
     g = StateGraph(dict)
     g.add_node("pick", _pick_task)
     g.add_node("impact_gate", _impact_gate)
-    g.add_node("planner", _planner_node)
-    g.add_node("analyst", _analyst_node)
-    g.add_node("architect", _architect_node)
+    g.add_node("supervisor", _supervisor_node)
     g.add_node("engineer", _engineer_node)
+    g.add_node("code_review", _code_review_node)
     g.add_node("pr", _apply_and_pr)
     g.add_node("validate", _validate_node)
     g.add_node("validation_policy", _validation_policy_node)
@@ -777,26 +817,36 @@ def build_worker_graph() -> Any:
         _route_after_gate,
         {
             "finalize_no_pr": "finalize_no_pr",
-            "planner": "planner",
-            "analyst": "analyst",
+            "supervisor": "supervisor",
             "engineer": "engineer",
         },
     )
-    g.add_edge("planner", "analyst")
     g.add_conditional_edges(
-        "analyst",
-        _route_after_analyst,
-        {"architect": "architect", "finalize_no_pr": "finalize_no_pr"},
-    )
-    g.add_conditional_edges(
-        "architect",
-        _route_after_architect,
-        {"engineer": "engineer", "finalize_no_pr": "finalize_no_pr"},
+        "supervisor",
+        _route_after_supervisor,
+        {
+            "finalize_dry": "finalize_dry",
+            "finalize_no_pr": "finalize_no_pr",
+            "code_review": "code_review",
+        },
     )
     g.add_conditional_edges(
         "engineer",
         _route_after_engineer,
-        {"finalize_dry": "finalize_dry", "finalize_no_pr": "finalize_no_pr", "pr": "pr"},
+        {
+            "finalize_dry": "finalize_dry",
+            "finalize_no_pr": "finalize_no_pr",
+            "code_review": "code_review",
+        },
+    )
+    g.add_conditional_edges(
+        "code_review",
+        _route_after_code_review,
+        {
+            "pr": "pr",
+            "finalize_no_pr": "finalize_no_pr",
+            "finalize_dry": "finalize_dry",
+        },
     )
     g.add_edge("pr", "validate")
     g.add_edge("validate", "validation_policy")

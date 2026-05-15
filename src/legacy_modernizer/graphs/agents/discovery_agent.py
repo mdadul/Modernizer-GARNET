@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from legacy_modernizer.backlog.models import Finding
-from legacy_modernizer.graphs.llm_utils import bedrock_config, invoke_llm_json
+from legacy_modernizer.graphs.llm_utils import bedrock_config, get_role_model_id, invoke_llm_json
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.services.guardrails import redact_secrets_in_text
 from legacy_modernizer.services.repo_agent_context import format_repo_operator_context_section
@@ -123,7 +123,10 @@ Findings (JSON array, ids are authoritative):
 
 {note}
 """
-        data = invoke_llm_json(profile, user, system_prompt=DISCOVERY_SYSTEM)
+        data = invoke_llm_json(
+            profile, user, system_prompt=DISCOVERY_SYSTEM,
+            model_id=get_role_model_id(profile, "discovery"),
+        )
         if not isinstance(data, dict) or data.get("_error"):
             logger.info(
                 "discovery agent: LLM JSON error on batch %s/%s; appending in scan order",

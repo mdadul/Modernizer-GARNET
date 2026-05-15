@@ -12,24 +12,80 @@ from legacy_modernizer.backlog.json_store import JsonBacklogStore, stable_task_k
 from legacy_modernizer.graphs.agents.discovery_agent import refine_findings_with_llm
 from legacy_modernizer.graphs.agents.intent_discovery_agent import run_intent_discovery
 from legacy_modernizer.profile import RepoProfile
+from legacy_modernizer.scanner import default_patterns, scan_repo
 from legacy_modernizer.services.prioritizer import findings_to_tasks
 
 logger = logging.getLogger(__name__)
 
 
-def _intent_discover_node(state: dict[str, Any]) -> dict[str, Any]:
-    guidance = (state.get("analysis_guidance") or "").strip()
-    if not guidance:
-        logger.warning("intent_discover: no analysis_guidance — skipping")
+def _pattern_scan_node(state: dict[str, Any]) -> dict[str, Any]:
+    profile: RepoProfile = state["profile"]
+    patterns = list(profile.patterns) or default_patterns(profile.language)
+    if not patterns:
+        logger.warning(
+            "pattern_scan: no patterns defined and no built-in patterns for language %r. "
+            "Set `language` in the profile or add `patterns` entries to enable regex scanning.",
+            profile.language,
+        )
         return {**state, "findings": []}
+    source = "profile" if profile.patterns else f"built-in ({profile.language})"
+    root = Path(state["repo_root"])
+    max_findings = getattr(profile.policies, "max_findings_per_discover", 500)
+    snippet_chars = getattr(profile.guardrails, "discovery_snippet_chars", 240)
+    scanned = scan_repo(root, patterns, max_findings=max_findings, snippet_chars=snippet_chars)
+    logger.info("pattern_scan: %d findings from %d %s patterns", len(scanned), len(patterns), source)
+    if not scanned:
+        logger.warning(
+            "pattern_scan: 0 findings — either no matches exist or ripgrep fell back to "
+            "Python grep. Check logs above for ripgrep availability."
+        )
+    return {**state, "findings": scanned}
+
+
+def _derive_guidance(profile: RepoProfile) -> str:
+    """Build a discovery prompt from the profile when the operator hasn't set one."""
+    lang = (profile.language or "auto").strip()
+    if lang in ("auto", ""):
+        lang = "this"
+    m = profile.modernization
+    parts: list[str] = [
+        f"Scan the {lang} codebase and identify all legacy patterns, deprecated API usage,"
+        " code quality issues, and modernization opportunities.",
+        "Also identify files or modules that have NO corresponding test file and report them"
+        " as test-coverage gap tickets — these are production files where automated tests are"
+        " missing entirely.",
+    ]
+    if m.target_php and m.target_php != "8.2":
+        parts.append(f"Target PHP version: {m.target_php}.")
+    if m.framework:
+        parts.append(f"Framework: {m.framework}.")
+    if m.principles:
+        parts.append("Modernization principles:\n" + "\n".join(f"- {p}" for p in m.principles[:5] if p.strip()))
+    if profile.patterns:
+        ids = ", ".join(p.id for p in profile.patterns[:8])
+        parts.append(f"Known pattern IDs (already scanned deterministically): {ids}. Find additional issues beyond these.")
+    return " ".join(parts)
+
+
+def _intent_discover_node(state: dict[str, Any]) -> dict[str, Any]:
+    existing = list(state.get("findings") or [])
+    guidance = (state.get("analysis_guidance") or "").strip()
+    profile: RepoProfile = state["profile"]
+    if not guidance:
+        guidance = _derive_guidance(profile)
+        logger.info("intent_discover: no analysis_guidance set — derived from profile")
     intent_findings = run_intent_discovery(
         root=Path(state["repo_root"]),
-        profile=state["profile"],
+        profile=profile,
         guidance=guidance,
         dry_run=state.get("dry_run", False),
     )
-    logger.info("intent_discover: produced %d findings", len(intent_findings))
-    return {**state, "findings": intent_findings}
+    existing_ids = {f.id for f in existing}
+    new_findings = [f for f in intent_findings if f.id not in existing_ids]
+    logger.info(
+        "intent_discover: added %d findings (total %d)", len(new_findings), len(existing) + len(new_findings)
+    )
+    return {**state, "findings": existing + new_findings}
 
 
 def _refine_findings_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -83,10 +139,12 @@ def _merge_write_node(state: dict[str, Any]) -> dict[str, Any]:
 
 def build_discover_graph() -> Any:
     g = StateGraph(dict)
+    g.add_node("pattern_scan", _pattern_scan_node)
     g.add_node("intent_discover", _intent_discover_node)
     g.add_node("refine", _refine_findings_node)
     g.add_node("merge_write", _merge_write_node)
-    g.add_edge(START, "intent_discover")
+    g.add_edge(START, "pattern_scan")
+    g.add_edge("pattern_scan", "intent_discover")
     g.add_edge("intent_discover", "refine")
     g.add_edge("refine", "merge_write")
     g.add_edge("merge_write", END)

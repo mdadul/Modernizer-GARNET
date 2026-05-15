@@ -8,8 +8,9 @@ from typing import Any
 
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
+    get_role_model_id,
     invoke_llm_json_with_builtin_tools,
-    invoke_llm_json_with_tools,
+    invoke_llm_json_with_middleware,
     maybe_repair_llm_json,
 )
 from legacy_modernizer.graphs.subagents.context import read_surrounding_context
@@ -120,16 +121,18 @@ Use your tools (list_files, read_file, find_imports, search_code) to deeply unde
 the codebase before answering. Explore at least 3-5 files.
 """
 
+    model_id = get_role_model_id(profile, "planner")
     if profile.subagents.use_builtin_tools:
         data = invoke_llm_json_with_builtin_tools(
-            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True, model_id=model_id
         )
     else:
-        data = invoke_llm_json_with_tools(
-            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
+        data = invoke_llm_json_with_middleware(
+            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM,
+            model_id=model_id, role="planner",
         )
     data = maybe_repair_llm_json(
-        profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000]
+        profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000], model_id=model_id
     )
 
     payload: dict[str, Any] = {

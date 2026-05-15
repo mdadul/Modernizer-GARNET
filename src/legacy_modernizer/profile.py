@@ -39,6 +39,9 @@ test files for the changed code. Uses the same LLM with a test-focused system pr
     engineer_max_retry_empty: int = 1
     """If the engineer produces an empty file_changes array (not an explicit skip), retry up \
 to this many times with a more directive prompt before giving up."""
+    code_review_enabled: bool = False
+    """Run an AI code-review pass on engineer output before opening the PR. Checks scope
+compliance, non-empty changes, coherence with the architect plan, and obvious security issues."""
 
 
 class RepoOperatorContextConfig(BaseModel):
@@ -141,6 +144,21 @@ class ModernizationConfig(BaseModel):
     )
 
 
+class PatternSpec(BaseModel):
+    """Single detectable legacy pattern for deterministic ripgrep scanning."""
+
+    id: str
+    description: str = ""
+    regex: str
+    include_globs: list[str] = Field(default_factory=lambda: ["**/*.py"])
+    exclude_globs: list[str] = Field(default_factory=list)
+    severity: Literal["info", "warning", "error"] = "warning"
+    priority: int = 100
+    modern_equivalent: str = ""
+    migration_hints: list[str] = Field(default_factory=list)
+    avoid_in_fix: list[str] = Field(default_factory=list)
+
+
 class ImpactRecipe(BaseModel):
     """Ripgrep-style caller discovery hints."""
 
@@ -241,9 +259,25 @@ class BedrockThinkingConfig(BaseModel):
 
 class BedrockIntegration(BaseModel):
     region: str | None = None
-    model_id: str = "us.anthropic.claude-3-7-sonnet-20250219-v1:0"
+    model_id: str = "us.anthropic.claude-sonnet-4-6"
+    """Default model used when no per-role override is set."""
     max_tokens: int = 16000
     thinking: BedrockThinkingConfig = Field(default_factory=BedrockThinkingConfig)
+
+    # Per-role model overrides — empty string falls back to model_id.
+    # Tier assignments: light → haiku-4-5, medium → sonnet-4-5, heavy → sonnet-4-6
+    planner_model_id: str = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    """Planner: codebase scope mapping (medium tier — tool-heavy exploration)."""
+    analyst_model_id: str = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    """Analyst: risk assessment + go/no-go gate (medium tier — structured reasoning)."""
+    architect_model_id: str = "us.anthropic.claude-sonnet-4-6"
+    """Architect: concrete refactor plan with code patterns (heavy tier)."""
+    engineer_model_id: str = "us.anthropic.claude-sonnet-4-6"
+    """Engineer: full-file code generation (heavy tier — most capable model)."""
+    discovery_model_id: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    """Discovery: finding refinement and ranking (light tier — classification only)."""
+    intent_discovery_model_id: str = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    """Intent Discovery: ReAct agent for task discovery (medium tier)."""
 
 
 class PersistenceConfig(BaseModel):
@@ -287,6 +321,7 @@ class RepoProfile(BaseModel):
     name: str
     language: str = "auto"
     language_detection: LanguageDetectionConfig = Field(default_factory=LanguageDetectionConfig)
+    patterns: list[PatternSpec] = Field(default_factory=list)
     impact_recipes: list[ImpactRecipe] = Field(default_factory=list)
     gate_thresholds: GateThresholds = Field(default_factory=GateThresholds)
     human_loop: HumanLoopConfig = Field(default_factory=HumanLoopConfig)

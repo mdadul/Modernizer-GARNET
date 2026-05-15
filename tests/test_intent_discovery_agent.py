@@ -45,7 +45,7 @@ def test_no_guidance_produces_empty(caplog) -> None:
 
     with caplog.at_level(logging.WARNING, logger="legacy_modernizer"):
         with patch(
-            "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools"
+            "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware"
         ) as mock_llm:
             state = {
                 "repo_root": str(FIXTURE_ROOT),
@@ -87,7 +87,7 @@ def test_valid_findings_returned(tmp_path: Path) -> None:
         ]
     }
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value=mock_result,
     ):
         findings = run_intent_discovery(
@@ -110,7 +110,7 @@ def test_findings_capped(tmp_path: Path) -> None:
         for i in range(1, 26)
     ]
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value={"findings": raw_findings},
     ):
         findings = run_intent_discovery(
@@ -126,7 +126,7 @@ def test_tool_call_cap_passed_through() -> None:
 
     prof = _make_profile(**{"guardrails.intent_discovery_max_tool_calls": 5})
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value={"findings": []},
     ) as mock_llm:
         run_intent_discovery(FIXTURE_ROOT, prof, guidance="Find code", dry_run=False)
@@ -138,7 +138,7 @@ def test_tool_call_cap_passed_through() -> None:
 def test_dry_run_skips_bedrock() -> None:
     prof = _make_profile(**{"subagents.run_llm_in_dry_run": False})
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools"
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware"
     ) as mock_llm:
         result = run_intent_discovery(
             FIXTURE_ROOT, prof, guidance="Find legacy", dry_run=True
@@ -154,7 +154,7 @@ def test_dry_run_with_flag_calls_bedrock() -> None:
 
     prof = _make_profile(**{"subagents.run_llm_in_dry_run": True})
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value={"findings": []},
     ) as mock_llm:
         run_intent_discovery(FIXTURE_ROOT, prof, guidance="Find legacy", dry_run=True)

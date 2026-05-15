@@ -8,9 +8,10 @@ from typing import Any
 
 from legacy_modernizer.backlog.models import BacklogTask
 from legacy_modernizer.graphs.llm_utils import (
+    get_role_model_id,
     invoke_llm_json,
     invoke_llm_json_with_builtin_tools,
-    invoke_llm_json_with_tools,
+    invoke_llm_json_with_middleware,
     maybe_repair_llm_json,
 )
 from legacy_modernizer.graphs.subagent_schemas import parse_architect_payload
@@ -189,20 +190,22 @@ Initial file context (may be partial):
 4. Call `find_imports` on the affected symbol to verify blast radius.
 5. Only after these checks: produce your plan JSON.
 """
+    model_id = get_role_model_id(profile, "architect")
     use_tools = profile.subagents.enabled
     if use_tools and profile.subagents.use_builtin_tools:
         data = invoke_llm_json_with_builtin_tools(
-            profile, user, repo_root, system_prompt=SYSTEM, read_only=True
+            profile, user, repo_root, system_prompt=SYSTEM, read_only=True, model_id=model_id
         )
     elif use_tools:
-        data = invoke_llm_json_with_tools(
-            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM
+        data = invoke_llm_json_with_middleware(
+            profile, user, make_analysis_tools(repo_root, profile), system_prompt=SYSTEM,
+            model_id=model_id, role="architect",
         )
     else:
-        data = invoke_llm_json(profile, user, system_prompt=SYSTEM)
+        data = invoke_llm_json(profile, user, system_prompt=SYSTEM, model_id=model_id)
 
     data = maybe_repair_llm_json(
-        profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000]
+        profile, data, system_prompt=SYSTEM, original_task_hint=user[:12000], model_id=model_id
     )
     plan = str(data.get("refactoring_plan", "")).strip()
     try:

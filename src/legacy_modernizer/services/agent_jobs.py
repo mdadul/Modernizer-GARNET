@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -32,7 +33,7 @@ JobStatus = Literal["queued", "running", "completed", "failed"]
 
 _MAX_BUFFER = 400
 _MAX_JOBS = 48
-_MAX_CONCURRENT_AGENT_JOBS = 2
+_MAX_CONCURRENT_AGENT_JOBS = int(os.environ.get("MODERNIZER_MAX_CONCURRENT_JOBS", "2"))
 
 _job_slot = threading.Semaphore(_MAX_CONCURRENT_AGENT_JOBS)
 _registry_lock = threading.Lock()
@@ -165,14 +166,17 @@ def iter_agent_job_events(repo_id: str, body: AgentJobStartBody) -> Iterator[dic
 
     import os
 
-    region = (prof.bedrock.region or "").strip() or os.environ.get("AWS_REGION", "")
+    region = (prof.bedrock.region or "").strip() or os.environ.get("AWS_REGION", "") or os.environ.get("AWS_DEFAULT_REGION", "")
     llm = prof.agents.discovery_llm_enabled
     if llm and not region and not body.dry_run:
         yield {
-            "type": "thought",
+            "type": "error",
             "agent": "Config",
             "message": (
-                "Tip: set `bedrock.region` in the profile or `AWS_REGION` for Bedrock-backed steps."
+                "Discovery LLM agent is enabled but AWS_REGION is not set. "
+                "The intent discovery agent will be skipped and 0 LLM-based findings will be produced. "
+                "Fix: set `bedrock.region` in the profile YAML, or export AWS_REGION=<region> "
+                "(e.g. us-east-1) before starting the server."
             ),
         }
 
