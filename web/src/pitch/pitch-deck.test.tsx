@@ -29,10 +29,10 @@ describe('PitchDeck route', () => {
   })
 
   it('respects slide query param', () => {
-    renderPitch('/pitch?slide=2')
+    renderPitch('/pitch?slide=3')
     const problem = document.getElementById('pitch-slide-problem')
     expect(problem).toBeTruthy()
     expect(within(problem as HTMLElement).getByRole('heading', { name: 'Problem' })).toBeInTheDocument()
-    expect(screen.getByText(/3\s*\/\s*7/)).toBeInTheDocument()
+    expect(screen.getByText(/4\s*\/\s*8/)).toBeInTheDocument()
   })
 })

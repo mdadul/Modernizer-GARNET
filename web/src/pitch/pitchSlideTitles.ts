@@ -5,7 +5,8 @@ export function pitchSlideTitle(index: number): string {
   const id = PITCH_SLIDE_IDS[clampSlideIndex(index, PITCH_SLIDE_IDS.length)] ?? 'intro'
   const titles: Record<(typeof PITCH_SLIDE_IDS)[number], string> = {
     intro: PITCH_FIRST_SLIDE_TITLE,
-    team: 'How it works',
+    team: 'Team Garnet',
+    how_it_works: 'How it works',
     problem: 'Problem',
     solution: 'Solution',
     architecture: 'Architecture',

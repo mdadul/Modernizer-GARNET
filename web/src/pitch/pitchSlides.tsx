@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 
 import { ArchDiagram } from '@/pitch/arch/ArchDiagram'
+import { RoiSlide } from '@/pitch/RoiSlide'
 import { PITCH_FIRST_SLIDE_TITLE, PITCH_SLIDE_IDS } from '@/pitch/pitch-tokens'
 
 // ── Shared atoms ─────────────────────────────────────────────────────────────
@@ -16,38 +17,15 @@ function Chip({ children }: { children: React.ReactNode }) {
   )
 }
 
-function StatBox({
-  value,
-  label,
-  sub,
-  colorVar,
-  bgVar,
-}: {
-  value: string
-  label: string
-  sub?: string
-  colorVar: string
-  bgVar: string
-}) {
-  return (
-    <div
-      className="flex flex-col items-center gap-1 rounded-xl p-5 text-center"
-      style={{ backgroundColor: `var(${bgVar})`, color: `var(${colorVar})` }}
-    >
-      <p className="text-4xl font-black leading-none">{value}</p>
-      <p className="mt-1 text-[11px] font-bold uppercase tracking-widest opacity-80">{label}</p>
-      {sub && <p className="text-[10px] opacity-60">{sub}</p>}
-    </div>
-  )
-}
 
 function PipelineRow() {
   const stages = [
-    { label: 'Discover', sub: 'ripgrep scan' },
+    { label: 'Discover', sub: 'ripgrep + LLM' },
     { label: 'Plan', sub: 'scope map' },
     { label: 'Analyze', sub: 'risk gate' },
     { label: 'Architect', sub: 'file plan' },
-    { label: 'Engineer', sub: 'code write' },
+    { label: 'Engineer', sub: 'code + lint' },
+    { label: 'Review', sub: 'code review' },
     { label: 'PR', sub: 'human review' },
   ]
   return (
@@ -87,8 +65,9 @@ export function PitchSlideView({ index }: { index: number }) {
       return (
         <div className="pitch-slide-inner flex max-w-4xl flex-col gap-7">
           <div className="flex flex-wrap items-center gap-2">
-            <Chip>Hackathon 2025</Chip>
-            <Chip>Field Nation AI</Chip>
+            <Chip>AI Hackathon 2026</Chip>
+            <Chip>Field Nation</Chip>
+            <Chip>Team Garnet</Chip>
           </div>
 
           <h1
@@ -102,18 +81,20 @@ export function PitchSlideView({ index }: { index: number }) {
             className="max-w-2xl text-xl leading-relaxed"
             style={{ color: 'var(--pitch-text-secondary)' }}
           >
-            AI agents that turn a legacy codebase into a{' '}
+            AI agents that scan{' '}
+            <strong style={{ color: 'var(--pitch-text-primary)' }}>any git repo</strong>
+            , modernize legacy code, write tests, and open a{' '}
             <strong style={{ color: 'var(--pitch-text-primary)' }}>
               steady stream of human-reviewed PRs
             </strong>
-            — profile-driven, multi-language, and never auto-merging.
+            — profile-driven, multi-language, never auto-merging.
           </p>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              { v: 'Claude 3.7', l: 'LLM backbone' },
-              { v: '5-stage', l: 'AI pipeline' },
-              { v: 'Multi-lang', l: 'PHP·Py·JS·TS' },
+              { v: 'Any repo', l: 'PHP · Py · JS · TS' },
+              { v: 'Claude 4', l: 'LLM backbone' },
+              { v: 'Tests + fixes', l: 'writes & validates' },
               { v: '0 auto-merge', l: 'human gate' },
             ].map((s) => (
               <div
@@ -147,66 +128,174 @@ export function PitchSlideView({ index }: { index: number }) {
         </div>
       )
 
-    // ── 2. HOW IT WORKS (repurposed "team" slot) ──────────────────────────────
+    // ── 2. TEAM ───────────────────────────────────────────────────────────────
     case 'team':
       return (
-        <div className="pitch-slide-inner flex max-w-4xl flex-col gap-6">
+        <div className="pitch-slide-inner flex max-w-3xl flex-col gap-8">
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip>AI Hackathon 2026</Chip>
+              <Chip>Field Nation</Chip>
+            </div>
+            <h2
+              className="mt-3 text-3xl font-bold sm:text-4xl"
+              style={{ color: 'var(--pitch-primary-darker)' }}
+            >
+              Team Garnet
+            </h2>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { name: 'Bilas Sarkar', role: 'Staff Software Engineer' },
+              { name: 'Ahtasham Billah Himel', role: 'Sr. Software Engineer' },
+              { name: 'Azizul Hakim', role: 'Sr. Software Engineer' },
+              { name: 'Habib Rahman', role: 'Sr. Software Engineer' },
+              { name: 'Emdadul Islam', role: 'Software Engineer' },
+            ].map((m) => (
+              <div
+                key={m.name}
+                className="pitch-surface-card flex items-center gap-4 px-5 py-4"
+              >
+                <div
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-black text-white"
+                  style={{ backgroundColor: 'var(--pitch-primary-main)' }}
+                >
+                  {m.name.charAt(0)}
+                </div>
+                <div>
+                  <p className="font-semibold" style={{ color: 'var(--pitch-text-primary)' }}>
+                    {m.name}
+                  </p>
+                  <p className="text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
+                    {m.role}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            className="rounded-xl p-4 text-sm"
+            style={{ backgroundColor: 'var(--pitch-grey-100)', color: 'var(--pitch-text-secondary)' }}
+          >
+            Built during the <strong style={{ color: 'var(--pitch-text-primary)' }}>Field Nation AI Hackathon 2026</strong> — from zero to a working multi-agent code modernization platform in one sprint.
+          </div>
+        </div>
+      )
+
+    // ── 3. HOW IT WORKS ───────────────────────────────────────────────────────
+    case 'how_it_works':
+      return (
+        <div className="pitch-slide-inner flex max-w-5xl flex-col gap-5">
           <h2
             className="text-3xl font-bold sm:text-4xl"
             style={{ color: 'var(--pitch-primary-darker)' }}
           >
             How it works
           </h2>
-          <p className="text-lg" style={{ color: 'var(--pitch-text-secondary)' }}>
-            Four components work together — each keeping humans in control.
-          </p>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          {/* ── Pipeline flow strip ── */}
+          <div className="pitch-surface-card px-4 py-3">
+            <PipelineRow />
+          </div>
+
+          {/* ── Step cards ── */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {[
               {
                 step: '1',
-                title: 'Profile + Discovery',
-                body: 'A YAML profile describes legacy patterns (regex rules + AI guidance) and targets per repo. A ripgrep scan + LLM refinement turn every match into a deduped, prioritized backlog task.',
+                title: 'Profile — any repo',
+                bullets: [
+                  'YAML profile: regex patterns + plain-English AI guidance',
+                  'Auto-detects language from lock files (PHP, Python, JS/TS, Java)',
+                  'Reads target repo\'s CLAUDE.md / AGENTS.md / Cursor rules',
+                  'Safe defaults — start discovering in minutes',
+                ],
                 color: 'var(--pitch-primary-main)',
                 bg: 'var(--pitch-primary-lighter)',
               },
               {
                 step: '2',
-                title: 'AI Worker Pipeline',
-                body: 'The LangGraph worker picks the highest-priority task and runs it through Planner → Analyst (impact gate) → Architect (file plan) → Engineer (code, linter feedback loop). Each stage uses real tool calls: read_file, search_code, find_imports.',
-                color: 'var(--pitch-secondary-main)',
-                bg: 'var(--pitch-secondary-lighter)',
-              },
-              {
-                step: '3',
-                title: 'Pull Request',
-                body: 'The Engineer\'s changes are committed to a feature branch and a PR is opened against the configured base branch. The title, body, and review checklist are generated by the Architect stage.',
+                title: 'Discover',
+                bullets: [
+                  'Regex scan via ripgrep across profile pattern specs',
+                  'Intent Discovery Agent: LLM freely explores the repo with read_file, search_code, list_directory_tree',
+                  'LLM refinement pass reranks and deduplicates findings',
+                  'Merged into backlog.json with content-hash dedup and priority scoring',
+                ],
                 color: 'var(--pitch-success-dark)',
                 bg: 'var(--pitch-success-lighter)',
               },
               {
+                step: '3',
+                title: 'Plan — Supervisor',
+                bullets: [
+                  'Planner uses find_imports, find_symbol, list_directory_tree to map scope',
+                  'Analyst scores risk, counts callers via ripgrep, issues go/no-go',
+                  'Architect outputs files_to_touch, subtasks, and test_strategy',
+                  'Supervisor coordinates all three as sequential tool calls via InMemoryStore',
+                ],
+                color: 'var(--pitch-warning-darker)',
+                bg: 'var(--pitch-warning-lighter)',
+              },
+              {
                 step: '4',
-                title: 'Operator Dashboard',
-                body: 'A React web dashboard shows a Kanban board (Todo → In Progress → Review → Done), live analysis SSE stream, per-repo pattern editor, and full worker run history — so operators track throughput without reading logs.',
+                title: 'Engineer — fix + test',
+                bullets: [
+                  'Writes full file changes; runs run_linter between iterations',
+                  'Self-review pass (engineer_self_review) re-reads its own output',
+                  'Test-generation pass (engineer_generate_tests) writes test files and calls run_tests to validate',
+                  'CodeReviewer gates scope, security, and blast radius before any branch is created',
+                ],
+                color: 'var(--pitch-secondary-main)',
+                bg: 'var(--pitch-secondary-lighter)',
+              },
+              {
+                step: '5',
+                title: 'PR + validate',
+                bullets: [
+                  'git checkout branch → write files → git commit → git push → open PR via gh CLI or GitHub REST',
+                  'Profile validation_steps run post-write (php -l, pytest, ruff, tsc…)',
+                  'On failure: comment_pr, draft_pr, or noop — controlled by on_validation_failure',
+                  'Slack notification with PR URL and validation status',
+                ],
                 color: 'var(--pitch-info-dark)',
                 bg: 'var(--pitch-info-lighter)',
               },
+              {
+                step: '6',
+                title: 'Dashboard + scheduler',
+                bullets: [
+                  'React Kanban board: Todo → In Progress → Review → Done with live SSE job stream',
+                  'Autonomous scheduler (45s tick) prefers worker when backlog has queued tasks, else discover',
+                  'Daily/weekly quotas enforced per repo; recover-stale re-queues stuck tasks',
+                  'GitHub webhook receives PR review events and enqueues pr_review sweep jobs',
+                ],
+                color: 'var(--pitch-error-main)',
+                bg: 'var(--pitch-error-lighter)',
+              },
             ].map((c) => (
-              <div key={c.step} className="pitch-surface-card flex flex-col gap-3 p-5">
+              <div key={c.step} className="pitch-surface-card flex flex-col gap-3 p-4">
                 <div className="flex items-center gap-2.5">
                   <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
                     style={{ backgroundColor: c.color }}
                   >
                     {c.step}
                   </span>
-                  <p className="font-bold" style={{ color: 'var(--pitch-text-primary)' }}>
+                  <p className="text-sm font-bold" style={{ color: 'var(--pitch-text-primary)' }}>
                     {c.title}
                   </p>
                 </div>
-                <p className="text-sm leading-relaxed" style={{ color: 'var(--pitch-text-secondary)' }}>
-                  {c.body}
-                </p>
+                <ul className="space-y-1.5">
+                  {c.bullets.map((b) => (
+                    <li key={b} className="flex gap-1.5 text-xs leading-relaxed" style={{ color: 'var(--pitch-text-secondary)' }}>
+                      <span className="mt-0.5 shrink-0 font-bold" style={{ color: c.color }}>·</span>
+                      {b}
+                    </li>
+                  ))}
+                </ul>
               </div>
             ))}
           </div>
@@ -221,7 +310,7 @@ export function PitchSlideView({ index }: { index: number }) {
             className="text-3xl font-bold sm:text-4xl"
             style={{ color: 'var(--pitch-primary-darker)' }}
           >
-            Problem
+            The problem
           </h2>
 
           <div
@@ -233,31 +322,35 @@ export function PitchSlideView({ index }: { index: number }) {
             }}
           >
             <p className="text-lg font-semibold leading-relaxed">
-              A large monolith can have{' '}
+              Every codebase accumulates{' '}
               <strong style={{ color: 'var(--pitch-warning-darker)' }}>
-                hundreds of unsafe patterns
-              </strong>{' '}
-              — SQL injection risks, deprecated APIs, bare exception handlers, blocking calls in hot
-              paths. Nobody has time to fix them systematically while shipping features.
+                technical debt faster than teams can pay it down
+              </strong>
+              {' '}— unsafe patterns, missing tests, deprecated APIs, untyped code. The backlog grows silently while features ship.
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 icon: '🔍',
                 title: 'Discovery is manual',
-                body: 'Grep, code review notes, and tribal knowledge. No single backlog. Engineers re-discover the same issues across sprints.',
+                body: 'Grep, review notes, tribal knowledge. No single backlog. The same issues are re-discovered sprint after sprint.',
+              },
+              {
+                icon: '🧪',
+                title: 'Tests are missing',
+                body: 'Legacy code ships without tests. Refactoring without coverage is risky. Writing tests retroactively is tedious and nobody has time.',
               },
               {
                 icon: '💥',
                 title: 'Blast radius is unknown',
-                body: 'Touching legacy code without understanding call chains causes regressions. Teams build fear of the codebase instead of confidence.',
+                body: 'Touching legacy code without tracing call chains causes regressions. Fear of the codebase blocks improvements.',
               },
               {
                 icon: '🐢',
                 title: 'Big-bang rewrites fail',
-                body: 'Rewrite projects stall at 60-70% complete. Features keep arriving; the rewrite branch diverges until it\'s abandoned.',
+                body: 'Rewrite branches stall at 60–70%. Features keep arriving; the branch diverges until it\'s abandoned.',
               },
             ].map((p) => (
               <div
@@ -265,16 +358,10 @@ export function PitchSlideView({ index }: { index: number }) {
                 className="pitch-surface-card flex flex-col gap-2 p-4"
               >
                 <span className="text-2xl">{p.icon}</span>
-                <p
-                  className="font-semibold"
-                  style={{ color: 'var(--pitch-text-primary)' }}
-                >
+                <p className="font-semibold" style={{ color: 'var(--pitch-text-primary)' }}>
                   {p.title}
                 </p>
-                <p
-                  className="text-sm leading-relaxed"
-                  style={{ color: 'var(--pitch-text-secondary)' }}
-                >
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--pitch-text-secondary)' }}>
                   {p.body}
                 </p>
               </div>
@@ -283,14 +370,12 @@ export function PitchSlideView({ index }: { index: number }) {
 
           <div
             className="rounded-xl p-4 text-sm"
-            style={{
-              backgroundColor: 'var(--pitch-grey-100)',
-              color: 'var(--pitch-text-secondary)',
-            }}
+            style={{ backgroundColor: 'var(--pitch-grey-100)', color: 'var(--pitch-text-secondary)' }}
           >
-            <strong style={{ color: 'var(--pitch-text-primary)' }}>The gap:</strong> there's no
-            tool that continuously discovers, prioritizes, and safely implements legacy fixes at the
-            speed of code review — without blocking feature work.
+            <strong style={{ color: 'var(--pitch-text-primary)' }}>True for any stack.</strong>{' '}
+            PHP monolith, Python service, TypeScript app, Java microservice — the pattern is the same.
+            No tool continuously discovers, fixes, <em>and</em> tests at the speed of code review
+            without blocking feature work.
           </div>
         </div>
       )
@@ -298,81 +383,85 @@ export function PitchSlideView({ index }: { index: number }) {
     // ── 4. SOLUTION ───────────────────────────────────────────────────────────
     case 'solution':
       return (
-        <div className="pitch-slide-inner flex max-w-4xl flex-col gap-6">
-          <h2
-            className="text-3xl font-bold sm:text-4xl"
-            style={{ color: 'var(--pitch-primary-darker)' }}
-          >
-            The solution
-          </h2>
-
-          <p className="text-lg leading-relaxed" style={{ color: 'var(--pitch-text-secondary)' }}>
-            <strong style={{ color: 'var(--pitch-primary-main)' }}>Legacy Modernizer</strong> is a
-            profile-driven AI system that converts codebases into a managed, self-updating backlog
-            of ready-to-merge PRs — one task per run, always human-reviewed.
-          </p>
+        <div className="pitch-slide-inner flex max-w-4xl flex-col gap-5">
+          <div>
+            <h2 className="text-3xl font-bold sm:text-4xl" style={{ color: 'var(--pitch-primary-darker)' }}>
+              The solution
+            </h2>
+            <p className="mt-2 text-lg leading-relaxed" style={{ color: 'var(--pitch-text-secondary)' }}>
+              <strong style={{ color: 'var(--pitch-primary-main)' }}>Legacy Modernizer</strong> —
+              a multi-agent LangGraph system that runs on any git repo, continuously discovers
+              technical debt, writes fixes <em>and</em> tests, and opens human-reviewed PRs.
+              One task at a time. Never auto-merging.
+            </p>
+          </div>
 
           <div className="grid gap-4 md:grid-cols-2">
+            {/* ── What it actually does ── */}
             <div className="pitch-surface-card flex flex-col gap-3 p-5">
-              <p
-                className="text-xs font-bold uppercase tracking-widest"
-                style={{ color: 'var(--pitch-primary-main)' }}
-              >
-                AI capabilities
+              <p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--pitch-primary-main)' }}>
+                What the AI pipeline produces
               </p>
-              <ul className="space-y-2 text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
+              <ul className="space-y-2.5 text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
                 {[
-                  'Claude 3.7 Sonnet on AWS Bedrock with extended thinking',
-                  'Real agent tool use — read_file, search_code, find_imports, run_linter',
-                  'Planner surveys full scope before Analyst decides go/no-go',
-                  'Engineer gets linter feedback between multi-round iterations',
-                  'Impact gate blocks low-value or high-risk tasks before code write',
+                  { label: 'Code modernization', detail: 'Deprecated APIs, unsafe exception handling, SQL injection risks, blocked hot-path calls' },
+                  { label: 'Type coverage', detail: 'Untyped functions, bare Any annotations, type: ignore and noqa suppressions replaced with real fixes' },
+                  { label: 'Test generation', detail: 'Engineer writes test files per the Architect\'s test_strategy, then calls run_tests to validate before finalizing' },
+                  { label: 'Linter-clean output', detail: 'run_linter called between Engineer iterations; CodeReviewer rejects if lint errors remain' },
+                  { label: 'Validated PRs only', detail: 'Profile validation_steps (php -l, pytest, ruff, tsc…) run post-write; failure triggers draft_pr or comment_pr' },
                 ].map((li) => (
-                  <li key={li} className="flex gap-2">
-                    <span style={{ color: 'var(--pitch-primary-main)' }}>✓</span>
-                    {li}
+                  <li key={li.label} className="flex gap-2">
+                    <span className="mt-0.5 shrink-0" style={{ color: 'var(--pitch-primary-main)' }}>✓</span>
+                    <span>
+                      <strong style={{ color: 'var(--pitch-text-primary)' }}>{li.label}</strong>
+                      {' — '}{li.detail}
+                    </span>
                   </li>
                 ))}
               </ul>
             </div>
 
+            {/* ── How it stays safe ── */}
             <div className="pitch-surface-card flex flex-col gap-3 p-5">
-              <p
-                className="text-xs font-bold uppercase tracking-widest"
-                style={{ color: 'var(--pitch-secondary-main)' }}
-              >
-                Operator control
+              <p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--pitch-secondary-main)' }}>
+                Built-in safety at every layer
               </p>
-              <ul className="space-y-2 text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
+              <ul className="space-y-2.5 text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
                 {[
-                  'YAML profile: regex rules + free-form AI guidance per repo',
-                  'Auto-detects language: PHP, Python, JS/TS, Java, or manual override',
-                  'Kanban dashboard: Todo → In Progress → Review → Done',
-                  'Per-task findings, metadata, and full worker run history',
-                  'Configurable caps: max tool calls, engineer rounds, monthly discovery limit',
+                  { label: 'Impact gate', detail: 'Ripgrep counts callers; Analyst scores blast radius. Task is blocked before any code is written if thresholds exceeded' },
+                  { label: 'CodeReviewer node', detail: 'Separate LLM pass validates scope compliance, no credential leaks, no out-of-scope file changes' },
+                  { label: 'Path guardrails', detail: 'assert_write_path_allowed() blocks .env, *.pem, credentials.*, and any blocked_path_substrings before writes' },
+                  { label: 'No auto-merge, ever', detail: 'PRs open as draft or ready — a human must approve. The system has no merge access' },
+                  { label: 'Daily/weekly quotas', detail: 'Per-repo caps on discover runs, worker tasks, and PR reviews; autonomous scheduler respects all limits' },
                 ].map((li) => (
-                  <li key={li} className="flex gap-2">
-                    <span style={{ color: 'var(--pitch-secondary-main)' }}>✓</span>
-                    {li}
+                  <li key={li.label} className="flex gap-2">
+                    <span className="mt-0.5 shrink-0" style={{ color: 'var(--pitch-secondary-main)' }}>✓</span>
+                    <span>
+                      <strong style={{ color: 'var(--pitch-text-primary)' }}>{li.label}</strong>
+                      {' — '}{li.detail}
+                    </span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="pitch-surface-card col-span-full flex flex-col gap-2 p-5">
-              <p
-                className="text-xs font-bold uppercase tracking-widest"
-                style={{ color: 'var(--pitch-text-secondary)' }}
-              >
-                AI pipeline — one task per invocation
+            {/* ── Pipeline strip ── */}
+            <div className="pitch-surface-card col-span-full flex flex-col gap-2 px-5 py-4">
+              <p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--pitch-text-secondary)' }}>
+                Worker pipeline — one task per run
               </p>
               <div className="mt-1">
                 <PipelineRow />
               </div>
-              <p className="mt-1 text-xs" style={{ color: 'var(--pitch-icon)' }}>
-                Each stage uses extended thinking + tool use. The Analyst can veto (no-go) before
-                any code is written. Engineer changes are validated by the Architect's test strategy.
-              </p>
+              <div className="mt-1 grid gap-x-4 gap-y-0.5 text-[11px] sm:grid-cols-4" style={{ color: 'var(--pitch-icon)' }}>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>Discover</strong> — ripgrep + intent agent + LLM refine</span>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>Plan</strong> — Supervisor coordinates Planner → Analyst → Architect</span>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>Analyze</strong> — Analyst go/no-go; impact gate on blast radius</span>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>Engineer</strong> — writes code + tests, linter loops, self-review</span>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>Architect</strong> — files_to_touch, subtasks, test_strategy</span>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>Review</strong> — CodeReviewer: scope + security + coherence gate</span>
+                <span><strong style={{ color: 'var(--pitch-text-primary)' }}>PR</strong> — branch, commit, push, open PR via gh CLI or REST</span>
+              </div>
             </div>
           </div>
         </div>
@@ -389,145 +478,111 @@ export function PitchSlideView({ index }: { index: number }) {
             Architecture
           </h2>
           <p className="max-w-3xl text-lg" style={{ color: 'var(--pitch-text-secondary)' }}>
-            FastAPI serves the dashboard API; LangGraph orchestrates discovery and the worker;
-            all artifacts — backlog, run logs, profiles — stay on disk under operator-controlled
-            paths. Bedrock is the only external dependency.
+            Five layers: clients → FastAPI + autonomous scheduler → discovery pipeline → worker pipeline → persistence and integrations.
+            Works on any repo. Bedrock and GitHub are the only external dependencies.
           </p>
 
           <ArchDiagram />
 
-          <div className="grid gap-2 text-sm sm:grid-cols-2" style={{ color: 'var(--pitch-text-secondary)' }}>
+          <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4" style={{ color: 'var(--pitch-text-secondary)' }}>
             {[
               {
                 label: 'Discovery',
-                desc: 'ripgrep scan → LLM refine → backlog merge with stable task IDs (content-hash dedup)',
-                color: 'var(--pitch-primary-main)',
+                desc: 'Regex scan + Intent Agent (LLM free-exploration) → LLM refine → backlog merge with content-hash dedup',
+                color: 'var(--pitch-success-dark)',
               },
               {
-                label: 'Worker',
-                desc: 'LangGraph state machine: PickTask → ImpactGate → Planner → Analyst → Architect → Engineer → PR → Validate → Finalize',
-                color: 'var(--pitch-secondary-main)',
+                label: 'Supervisor',
+                desc: 'Coordinator pattern: dispatches Planner → Analyst → Architect → Engineer as tool calls via InMemoryStore',
+                color: 'var(--pitch-warning-darker)',
               },
               {
                 label: 'Guardrails',
-                desc: 'Path allowlist, per-agent tool call cap, max engineer rounds, monthly discovery limit, no auto-merge',
+                desc: 'Path allowlist, blast-radius gate, max tool calls, engineer rounds, daily/weekly quotas, no auto-merge',
                 color: 'var(--pitch-error-main)',
               },
               {
-                label: 'Audit trail',
-                desc: 'Every worker run appends to worker_runs.jsonl with outcome, PR URL, failure stage, and timing',
-                color: 'var(--pitch-success-main)',
+                label: 'Audit',
+                desc: 'Every run appends to worker_runs.jsonl — outcome, PR URL, failure stage, timing, gate reasons',
+                color: 'var(--pitch-primary-main)',
               },
             ].map((r) => (
               <div key={r.label} className="pitch-surface-card flex gap-2.5 px-3 py-2.5">
-                <span
-                  className="mt-0.5 text-xs font-bold shrink-0"
-                  style={{ color: r.color }}
-                >
+                <span className="mt-0.5 text-xs font-bold shrink-0" style={{ color: r.color }}>
                   {r.label}
                 </span>
                 <span>{r.desc}</span>
               </div>
             ))}
           </div>
+
+          <div>
+            <p
+              className="mb-3 text-xs font-bold uppercase tracking-widest"
+              style={{ color: 'var(--pitch-text-secondary)' }}
+            >
+              Agentic design patterns used
+            </p>
+            <div className="grid gap-2 text-sm sm:grid-cols-3">
+              {[
+                {
+                  pattern: 'Coordinator',
+                  desc: 'Supervisor dispatches to Planner → Analyst → Architect → Engineer as tool calls',
+                  color: 'var(--pitch-primary-main)',
+                  bg: 'var(--pitch-primary-lighter)',
+                },
+                {
+                  pattern: 'Multi-Agent Sequential',
+                  desc: 'Worker pipeline: each node runs in order, passing state forward through LangGraph',
+                  color: 'var(--pitch-secondary-main)',
+                  bg: 'var(--pitch-secondary-lighter)',
+                },
+                {
+                  pattern: 'Review & Critique',
+                  desc: 'CodeReviewer validates scope, security, and blast radius before any PR is opened',
+                  color: 'var(--pitch-success-dark)',
+                  bg: 'var(--pitch-success-lighter)',
+                },
+                {
+                  pattern: 'ReAct',
+                  desc: 'Planner, Analyst, Engineer use thought → tool call → observe loops with real repo tools',
+                  color: 'var(--pitch-info-dark)',
+                  bg: 'var(--pitch-info-lighter)',
+                },
+                {
+                  pattern: 'Iterative Refinement',
+                  desc: 'Engineer runs linter feedback rounds and optional self-review pass before finalizing',
+                  color: 'var(--pitch-warning-dark)',
+                  bg: 'var(--pitch-warning-lighter)',
+                },
+                {
+                  pattern: 'Multi-Agent Parallel',
+                  desc: 'Autonomous scheduler submits all eligible repos per 45s tick; concurrency capped by env var',
+                  color: 'var(--pitch-error-main)',
+                  bg: 'var(--pitch-error-lighter)',
+                },
+              ].map((p) => (
+                <div
+                  key={p.pattern}
+                  className="flex flex-col gap-1 rounded-xl px-3 py-2.5"
+                  style={{ backgroundColor: p.bg }}
+                >
+                  <span className="text-[11px] font-bold" style={{ color: p.color }}>
+                    {p.pattern}
+                  </span>
+                  <span className="text-[11px] leading-relaxed" style={{ color: 'var(--pitch-text-secondary)' }}>
+                    {p.desc}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )
 
     // ── 6. ROI ────────────────────────────────────────────────────────────────
     case 'roi':
-      return (
-        <div className="pitch-slide-inner flex max-w-4xl flex-col gap-6">
-          <h2
-            className="text-3xl font-bold sm:text-4xl"
-            style={{ color: 'var(--pitch-primary-darker)' }}
-          >
-            Why this — ROI
-          </h2>
-
-          <p className="text-lg" style={{ color: 'var(--pitch-text-secondary)' }}>
-            Estimated impact on a 200-task modernization backlog (typical mid-size monolith).
-            Assumes 2–4 h per task manually vs. 20–30 min review-only with the tool.
-          </p>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <StatBox
-              value="~80%"
-              label="Time saved per task"
-              sub="2-4 h → 20-30 min review"
-              colorVar="--pitch-success-darker"
-              bgVar="--pitch-success-lighter"
-            />
-            <StatBox
-              value="~300 h"
-              label="Engineering hours reclaimed"
-              sub="on a 200-task backlog"
-              colorVar="--pitch-info-darker"
-              bgVar="--pitch-info-lighter"
-            />
-            <StatBox
-              value="Zero"
-              label="Auto-merges"
-              sub="every PR needs human approval"
-              colorVar="--pitch-primary-darker"
-              bgVar="--pitch-primary-lighter"
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="pitch-surface-card flex flex-col gap-3 p-5">
-              <p
-                className="text-xs font-bold uppercase tracking-widest"
-                style={{ color: 'var(--pitch-text-secondary)' }}
-              >
-                Before
-              </p>
-              <ul className="space-y-2 text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
-                <li className="flex gap-2"><span>✗</span> Discovery: 1–2 sprints of manual grep + review</li>
-                <li className="flex gap-2"><span>✗</span> Each fix: 2–4 h context-switching (understand → fix → test → PR)</li>
-                <li className="flex gap-2"><span>✗</span> Backlog: implicit, scattered, forgotten</li>
-                <li className="flex gap-2"><span>✗</span> Risk: blast radius unknown until code review</li>
-              </ul>
-            </div>
-
-            <div className="pitch-surface-card flex flex-col gap-3 p-5">
-              <p
-                className="text-xs font-bold uppercase tracking-widest"
-                style={{ color: 'var(--pitch-primary-main)' }}
-              >
-                After
-              </p>
-              <ul className="space-y-2 text-sm" style={{ color: 'var(--pitch-text-secondary)' }}>
-                <li className="flex gap-2">
-                  <span style={{ color: 'var(--pitch-success-main)' }}>✓</span>
-                  Discovery: minutes — ripgrep + Claude analysis
-                </li>
-                <li className="flex gap-2">
-                  <span style={{ color: 'var(--pitch-success-main)' }}>✓</span>
-                  Each fix: 20–30 min operator review of a ready PR
-                </li>
-                <li className="flex gap-2">
-                  <span style={{ color: 'var(--pitch-success-main)' }}>✓</span>
-                  Backlog: explicit, prioritized, Kanban-tracked
-                </li>
-                <li className="flex gap-2">
-                  <span style={{ color: 'var(--pitch-success-main)' }}>✓</span>
-                  Risk: Analyst impact gate stops risky tasks before code write
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div
-            className="rounded-xl p-4 text-sm"
-            style={{ backgroundColor: 'var(--pitch-grey-100)', color: 'var(--pitch-icon)' }}
-          >
-            <strong style={{ color: 'var(--pitch-text-primary)' }}>Instrument to verify:</strong>{' '}
-            capture <code className="rounded bg-white px-1 text-xs">claimed_at</code> →{' '}
-            <code className="rounded bg-white px-1 text-xs">pr_merged_at</code> timestamps from
-            worker_runs.jsonl and GitHub webhooks. Real numbers compound as the backlog shrinks.
-          </div>
-        </div>
-      )
+      return <RoiSlide />
 
     // ── 7. CTA ────────────────────────────────────────────────────────────────
     case 'cta':
