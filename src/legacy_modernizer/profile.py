@@ -39,6 +39,9 @@ test files for the changed code. Uses the same LLM with a test-focused system pr
     engineer_max_retry_empty: int = 1
     """If the engineer produces an empty file_changes array (not an explicit skip), retry up \
 to this many times with a more directive prompt before giving up."""
+    code_review_enabled: bool = False
+    """Run an AI code-review pass on engineer output before opening the PR. Checks scope
+compliance, non-empty changes, coherence with the architect plan, and obvious security issues."""
 
 
 class RepoOperatorContextConfig(BaseModel):

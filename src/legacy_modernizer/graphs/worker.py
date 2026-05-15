@@ -16,6 +16,7 @@ from legacy_modernizer.backlog.models import BacklogTask, WorkerRunRecord
 from legacy_modernizer.backlog.recovery import fail_stuck_in_progress_tasks
 from legacy_modernizer.graphs.agent_branch import format_agent_branch
 from legacy_modernizer.graphs.subagents import run_engineer
+from legacy_modernizer.graphs.subagents.code_reviewer import run_code_reviewer
 from legacy_modernizer.graphs.supervisor import build_supervisor
 from legacy_modernizer.integrations.gh_cli import (
     gh_available,
@@ -271,11 +272,11 @@ def _supervisor_node(state: dict[str, Any]) -> dict[str, Any]:
 def _route_after_supervisor(state: dict[str, Any]) -> str:
     if not state.get("analyst_go", True) or state.get("supervisor_error"):
         return "finalize_no_pr"
-    if state.get("dry_run") or state.get("engineer_error"):
+    if state.get("engineer_error"):
         return "finalize_dry"
     if not state.get("file_changes"):
         return "finalize_no_pr"
-    return "pr"
+    return "code_review"
 
 
 def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +308,57 @@ def _engineer_node(state: dict[str, Any]) -> dict[str, Any]:
             "scope_relaxed": False,
             "engineer_error": str(exc),
         }
+
+
+def _code_review_node(state: dict[str, Any]) -> dict[str, Any]:
+    profile: RepoProfile = state["profile"]
+    if not profile.subagents.code_review_enabled:
+        return {**state, "code_review_approved": True, "code_review_feedback": ""}
+    file_changes = state.get("file_changes") or []
+    if not file_changes:
+        return {**state, "code_review_approved": True, "code_review_feedback": ""}
+    repo_root = Path(state["repo_root"])
+    task: BacklogTask = state["task"]
+    impact = state.get("impact")
+    architect_payload = state.get("architect_payload") or {}
+    dry_run = bool(state.get("dry_run"))
+    try:
+        result = run_code_reviewer(
+            profile,
+            repo_root,
+            task,
+            impact,
+            file_changes=file_changes,
+            architect_payload=architect_payload,
+            dry_run=dry_run,
+        )
+        approved = result.get("approved", True)
+        feedback = result.get("feedback", "")
+        reasons = list(state.get("gate_reasons") or [])
+        if not approved:
+            reasons.append("code_review_rejected")
+        logger.info(
+            "worker.code_review: approved=%s scope_violation=%s",
+            approved,
+            result.get("scope_violation"),
+        )
+        return {
+            **state,
+            "code_review_approved": approved,
+            "code_review_feedback": feedback,
+            "gate_reasons": reasons,
+        }
+    except Exception as exc:
+        logger.warning("code_review_node failed (pass-through): %s", exc, exc_info=True)
+        return {**state, "code_review_approved": True, "code_review_feedback": ""}
+
+
+def _route_after_code_review(state: dict[str, Any]) -> str:
+    if not state.get("code_review_approved", True):
+        return "finalize_no_pr"
+    if state.get("dry_run"):
+        return "finalize_dry"
+    return "pr"
 
 
 def _apply_and_pr(state: dict[str, Any]) -> dict[str, Any]:
@@ -718,7 +770,7 @@ def _route_after_engineer(state: dict[str, Any]) -> str:
         return "finalize_dry"
     if not state.get("file_changes"):
         return "finalize_no_pr"
-    return "pr"
+    return "code_review"
 
 
 def _finalize_dry(state: dict[str, Any]) -> dict[str, Any]:
@@ -749,6 +801,7 @@ def build_worker_graph() -> Any:
     g.add_node("impact_gate", _impact_gate)
     g.add_node("supervisor", _supervisor_node)
     g.add_node("engineer", _engineer_node)
+    g.add_node("code_review", _code_review_node)
     g.add_node("pr", _apply_and_pr)
     g.add_node("validate", _validate_node)
     g.add_node("validation_policy", _validation_policy_node)
@@ -771,12 +824,29 @@ def build_worker_graph() -> Any:
     g.add_conditional_edges(
         "supervisor",
         _route_after_supervisor,
-        {"finalize_dry": "finalize_dry", "finalize_no_pr": "finalize_no_pr", "pr": "pr"},
+        {
+            "finalize_dry": "finalize_dry",
+            "finalize_no_pr": "finalize_no_pr",
+            "code_review": "code_review",
+        },
     )
     g.add_conditional_edges(
         "engineer",
         _route_after_engineer,
-        {"finalize_dry": "finalize_dry", "finalize_no_pr": "finalize_no_pr", "pr": "pr"},
+        {
+            "finalize_dry": "finalize_dry",
+            "finalize_no_pr": "finalize_no_pr",
+            "code_review": "code_review",
+        },
+    )
+    g.add_conditional_edges(
+        "code_review",
+        _route_after_code_review,
+        {
+            "pr": "pr",
+            "finalize_no_pr": "finalize_no_pr",
+            "finalize_dry": "finalize_dry",
+        },
     )
     g.add_edge("pr", "validate")
     g.add_edge("validate", "validation_policy")

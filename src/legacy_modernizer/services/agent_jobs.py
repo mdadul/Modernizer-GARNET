@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -32,7 +33,7 @@ JobStatus = Literal["queued", "running", "completed", "failed"]
 
 _MAX_BUFFER = 400
 _MAX_JOBS = 48
-_MAX_CONCURRENT_AGENT_JOBS = 2
+_MAX_CONCURRENT_AGENT_JOBS = int(os.environ.get("MODERNIZER_MAX_CONCURRENT_JOBS", "2"))
 
 _job_slot = threading.Semaphore(_MAX_CONCURRENT_AGENT_JOBS)
 _registry_lock = threading.Lock()
