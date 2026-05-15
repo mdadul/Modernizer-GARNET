@@ -33,6 +33,22 @@ class BacklogTask(BaseModel):
     implementation_notes: list[str] = Field(default_factory=list)
     """Concrete steps or patterns the engineer should apply (from PatternSpec.migration_hints)."""
 
+    # --- Agile ticket fields ---
+    title: str = ""
+    """Short imperative title (≤ 80 chars) for the ticket."""
+    user_story: str = ""
+    """As a [role], I want [goal] so that [benefit]."""
+    acceptance_criteria: list[str] = Field(default_factory=list)
+    """Bullet list of verifiable done conditions."""
+    technical_notes: list[str] = Field(default_factory=list)
+    """Implementation hints beyond migration_hints: patterns, APIs, constraints."""
+    category: Literal["legacy_refactor", "test_coverage", "security", "performance", "deprecation", "style"] = "legacy_refactor"
+    """Ticket category to support triage and sprint planning."""
+    estimate_points: int = 0
+    """Story-point estimate (0 = unset)."""
+    priority_label: Literal["high", "medium", "low"] = "medium"
+    """Human-readable priority label derived from numeric priority."""
+
 
 class BacklogEnvelope(BaseModel):
     version: int = 1

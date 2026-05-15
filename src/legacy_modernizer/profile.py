@@ -144,6 +144,21 @@ class ModernizationConfig(BaseModel):
     )
 
 
+class PatternSpec(BaseModel):
+    """Single detectable legacy pattern for deterministic ripgrep scanning."""
+
+    id: str
+    description: str = ""
+    regex: str
+    include_globs: list[str] = Field(default_factory=lambda: ["**/*.py"])
+    exclude_globs: list[str] = Field(default_factory=list)
+    severity: Literal["info", "warning", "error"] = "warning"
+    priority: int = 100
+    modern_equivalent: str = ""
+    migration_hints: list[str] = Field(default_factory=list)
+    avoid_in_fix: list[str] = Field(default_factory=list)
+
+
 class ImpactRecipe(BaseModel):
     """Ripgrep-style caller discovery hints."""
 
@@ -306,6 +321,7 @@ class RepoProfile(BaseModel):
     name: str
     language: str = "auto"
     language_detection: LanguageDetectionConfig = Field(default_factory=LanguageDetectionConfig)
+    patterns: list[PatternSpec] = Field(default_factory=list)
     impact_recipes: list[ImpactRecipe] = Field(default_factory=list)
     gate_thresholds: GateThresholds = Field(default_factory=GateThresholds)
     human_loop: HumanLoopConfig = Field(default_factory=HumanLoopConfig)
