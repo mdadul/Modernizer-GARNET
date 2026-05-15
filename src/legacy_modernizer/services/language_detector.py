@@ -62,8 +62,8 @@ def _detect_from_config_files(repo_root: Path) -> LanguageInfo | None:
                 info.framework_hint = "laravel"
             elif "laminas/laminas-mvc" in fw:
                 info.framework_hint = "laminas"
-        except Exception:
-            pass
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+            logger.debug("language_detector: failed to parse composer.json at %s", composer, exc_info=True)
         return info
 
     # JavaScript / TypeScript: package.json
@@ -86,8 +86,8 @@ def _detect_from_config_files(repo_root: Path) -> LanguageInfo | None:
                 info.framework_hint = "angular"
             engines = data.get("engines") or {}
             info.version_hint = str(engines.get("node", ""))[:16]
-        except Exception:
-            pass
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+            logger.debug("language_detector: failed to parse package.json at %s", pkg, exc_info=True)
         return info
 
     # Python: pyproject.toml, requirements.txt, setup.py, setup.cfg, Pipfile
@@ -98,8 +98,8 @@ def _detect_from_config_files(repo_root: Path) -> LanguageInfo | None:
             if pv.exists():
                 try:
                     info.version_hint = pv.read_text(encoding="utf-8").strip()[:8]
-                except Exception:
-                    pass
+                except (OSError, UnicodeDecodeError):
+                    logger.debug("language_detector: failed to read .python-version at %s", pv, exc_info=True)
             try:
                 reqs_text = ""
                 for rf in ["requirements.txt", "requirements/base.txt", "requirements/common.txt"]:
@@ -117,8 +117,8 @@ def _detect_from_config_files(repo_root: Path) -> LanguageInfo | None:
                     info.framework_hint = "fastapi"
                 elif "aiohttp" in reqs_text:
                     info.framework_hint = "aiohttp"
-            except Exception:
-                pass
+            except (OSError, UnicodeDecodeError):
+                logger.debug("language_detector: failed to read requirements/pyproject files under %s", repo_root, exc_info=True)
             return info
 
     # Java / Kotlin / Scala: pom.xml, build.gradle
@@ -156,8 +156,8 @@ def _detect_from_extensions(repo_root: Path, max_files: int = 600) -> LanguageIn
                 if lang:
                     counts[lang] = counts.get(lang, 0) + 1
                     seen += 1
-    except Exception:
-        pass
+    except OSError:
+        logger.debug("language_detector: failed to walk repo tree at %s", repo_root, exc_info=True)
     if not counts:
         return LanguageInfo(name="unknown", confidence="low")
     top_lang = max(counts, key=lambda k: counts[k])
