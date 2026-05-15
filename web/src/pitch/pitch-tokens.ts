@@ -15,6 +15,7 @@
 export const PITCH_SLIDE_IDS = [
   'intro',
   'team',
+  'how_it_works',
   'problem',
   'solution',
   'architecture',
