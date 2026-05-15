@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from legacy_modernizer.backlog.models import Finding
-from legacy_modernizer.graphs.llm_utils import invoke_llm_json_with_tools
+from legacy_modernizer.graphs.llm_utils import get_role_model_id, invoke_llm_json_with_middleware
 from legacy_modernizer.profile import RepoProfile
 from legacy_modernizer.scanner import _finding_id, _snippet_hash
 from legacy_modernizer.tools.agent_tools import make_analysis_tools
@@ -80,12 +80,14 @@ def run_intent_discovery(
     user_prompt = f"Repository root: {root}\n\nFind all files matching the operator goal."
     tools = make_analysis_tools(root, profile)
 
-    result = invoke_llm_json_with_tools(
-        profile=profile,
-        user_prompt=user_prompt,
-        tools=tools,
+    result = invoke_llm_json_with_middleware(
+        profile,
+        user_prompt,
+        tools,
         system_prompt=system_prompt,
         max_rounds=profile.guardrails.intent_discovery_max_tool_calls,
+        model_id=get_role_model_id(profile, "intent_discovery"),
+        role="discovery",
     )
 
     raw = result.get("findings", [])[:profile.guardrails.intent_discovery_max_tasks]

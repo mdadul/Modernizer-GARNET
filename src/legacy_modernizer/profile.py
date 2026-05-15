@@ -241,9 +241,25 @@ class BedrockThinkingConfig(BaseModel):
 
 class BedrockIntegration(BaseModel):
     region: str | None = None
-    model_id: str = "us.anthropic.claude-3-7-sonnet-20250219-v1:0"
+    model_id: str = "us.anthropic.claude-sonnet-4-6"
+    """Default model used when no per-role override is set."""
     max_tokens: int = 16000
     thinking: BedrockThinkingConfig = Field(default_factory=BedrockThinkingConfig)
+
+    # Per-role model overrides — empty string falls back to model_id.
+    # Tier assignments: light → haiku-4-5, medium → sonnet-4-5, heavy → sonnet-4-6
+    planner_model_id: str = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    """Planner: codebase scope mapping (medium tier — tool-heavy exploration)."""
+    analyst_model_id: str = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    """Analyst: risk assessment + go/no-go gate (medium tier — structured reasoning)."""
+    architect_model_id: str = "us.anthropic.claude-sonnet-4-6"
+    """Architect: concrete refactor plan with code patterns (heavy tier)."""
+    engineer_model_id: str = "us.anthropic.claude-sonnet-4-6"
+    """Engineer: full-file code generation (heavy tier — most capable model)."""
+    discovery_model_id: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    """Discovery: finding refinement and ranking (light tier — classification only)."""
+    intent_discovery_model_id: str = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    """Intent Discovery: ReAct agent for task discovery (medium tier)."""
 
 
 class PersistenceConfig(BaseModel):

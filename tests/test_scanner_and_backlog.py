@@ -83,7 +83,7 @@ def test_discover_integration_with_guidance(tmp_path: Path) -> None:
         ]
     }
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value=mock_findings,
     ):
         out = run_discover(
@@ -125,7 +125,7 @@ def test_worker_dry_run_go_path(tmp_path: Path) -> None:
         ]
     }
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value=mock_findings,
     ):
         run_discover(
@@ -160,7 +160,7 @@ def test_worker_dry_run_subagents_disabled_engineer_only(tmp_path: Path) -> None
         ]
     }
     with patch(
-        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_tools",
+        "legacy_modernizer.graphs.agents.intent_discovery_agent.invoke_llm_json_with_middleware",
         return_value=mock_findings,
     ):
         run_discover(
