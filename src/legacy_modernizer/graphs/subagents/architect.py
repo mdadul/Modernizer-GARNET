@@ -208,7 +208,8 @@ Initial file context (may be partial):
     try:
         parsed = parse_architect_payload(data)
         payload = parsed.model_dump()
-    except Exception:
+    except Exception as exc:
+        logger.warning("architect payload parse failed: %s", exc)
         payload = {
             "files_to_touch": data.get("files_to_touch") or [],
             "constraints": data.get("constraints") or [],
